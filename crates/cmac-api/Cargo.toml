@@ -1,0 +1,12 @@
+[package]
+name = "cmac-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cmac-core = { version = "0.1.0", path = "../cmac-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+
+[lints]
+workspace = true

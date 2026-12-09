@@ -1,0 +1,46 @@
+//! Ports: contracts that infrastructure must implement.
+
+use crate::domain::{NodeKind, ScanIssue};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Inode identity (to avoid counting hardlinks twice).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct FsEntry {
+    pub path: PathBuf,
+    pub kind: NodeKind,
+    /// Real size on disk (allocated blocks), not the apparent size.
+    pub disk_size: u64,
+    pub id: Option<FileId>,
+    pub nlink: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct DirListing {
+    pub entries: Vec<FsEntry>,
+    /// Entries that could not be read individually.
+    pub issues: Vec<ScanIssue>,
+}
+
+/// Read-only file system access. Never follows symlinks.
+pub trait FileSystem: Send + Sync {
+    fn stat(&self, path: &Path) -> io::Result<FsEntry>;
+    fn read_dir(&self, path: &Path) -> io::Result<DirListing>;
+}
+
+/// Progress receiver; each frontend renders it its own way.
+pub trait ProgressSink: Send + Sync {
+    fn on_dir_scanned(&self, dirs_so_far: u64, current: &Path);
+}
+
+pub struct NoProgress;
+
+impl ProgressSink for NoProgress {
+    fn on_dir_scanned(&self, _: u64, _: &Path) {}
+}

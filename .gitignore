@@ -1,0 +1,82 @@
+# ---- Rust / Cargo ----
+/target/
+**/*.rs.bk
+*.pdb
+# Libraries should not commit Cargo.lock, but this workspace ships a binary: keep it.
+# Cargo.lock
+
+# Profiling / coverage
+*.profraw
+*.profdata
+/coverage/
+lcov.info
+cobertura.xml
+flamegraph.svg
+perf.data*
+/tarpaulin-report.*
+
+# Test snapshots pending review (insta)
+*.snap.new
+*.pending-snap
+
+# Local build outputs / release artifacts
+/dist/
+*.tar.gz
+*.zip
+*.dmg
+*.pkg
+
+# ---- macOS ----
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.DocumentRevisions-V100
+.VolumeIcon.icns
+Icon?
+
+# ---- Editors / IDEs ----
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.zed/
+.cursor/
+*.swp
+*.swo
+*~
+
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+
+# ---- Claude Code / AI tooling (local only) ----
+.claude/settings.local.json
+.claude/scratch/
+CLAUDE.local.md
+graphify-out/
+
+# ---- Logs / temp ----
+*.log
+tmp/
+temp/
+
+# ---- Future frontends ----
+# Tauri / GUI (cmac-gui)
+**/src-tauri/target/
+**/src-tauri/gen/
+# Node tooling if a web/GUI frontend is added
+node_modules/
+.pnpm-store/

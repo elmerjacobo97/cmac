@@ -1,0 +1,239 @@
+use crate::domain::{LargeFile, Node, NodeKind, ScanIssue, ScanReport};
+use crate::ports::{FileId, FileSystem, FsEntry, ProgressSink};
+use rayon::prelude::*;
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Debug, Clone)]
+pub struct ScanOptions {
+    /// Tree levels to return (sizes are always fully accumulated).
+    pub depth: usize,
+    /// Number of largest files to report.
+    pub top_files: usize,
+}
+
+impl Default for ScanOptions {
+    fn default() -> Self {
+        Self { depth: 2, top_files: 10 }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScanError {
+    #[error("cannot read {path}: {source}")]
+    Root {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+struct Ctx<'a> {
+    fs: &'a dyn FileSystem,
+    progress: &'a dyn ProgressSink,
+    top_files: usize,
+    seen_links: Mutex<HashSet<FileId>>,
+    issues: Mutex<Vec<ScanIssue>>,
+    largest: Mutex<Vec<LargeFile>>,
+    files: AtomicU64,
+    dirs: AtomicU64,
+}
+
+impl Ctx<'_> {
+    /// An extra hardlink to the same inode counts as 0 bytes.
+    fn charge(&self, e: &FsEntry) -> u64 {
+        if e.nlink > 1
+            && let Some(id) = e.id
+            && !self.seen_links.lock().unwrap().insert(id)
+        {
+            return 0;
+        }
+        e.disk_size
+    }
+
+    fn merge_largest(&self, mut local: Vec<LargeFile>) {
+        let n = self.top_files;
+        if n == 0 || local.is_empty() {
+            return;
+        }
+        let mut global = self.largest.lock().unwrap();
+        global.append(&mut local);
+        global.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+        global.truncate(n);
+    }
+}
+
+pub fn scan(
+    fs: &dyn FileSystem,
+    root: &Path,
+    opts: &ScanOptions,
+    progress: &dyn ProgressSink,
+) -> Result<ScanReport, ScanError> {
+    let root_entry = fs.stat(root).map_err(|source| ScanError::Root {
+        path: root.display().to_string(),
+        source,
+    })?;
+
+    let ctx = Ctx {
+        fs,
+        progress,
+        top_files: opts.top_files,
+        seen_links: Mutex::default(),
+        issues: Mutex::default(),
+        largest: Mutex::default(),
+        files: AtomicU64::new(0),
+        dirs: AtomicU64::new(0),
+    };
+
+    let node = if root_entry.kind == NodeKind::Dir {
+        scan_dir(&ctx, &root_entry, opts.depth)
+    } else {
+        ctx.files.fetch_add(1, Ordering::Relaxed);
+        let size = ctx.charge(&root_entry);
+        if root_entry.kind == NodeKind::File {
+            ctx.merge_largest(vec![LargeFile { path: root_entry.path.clone(), size }]);
+        }
+        Node { path: root_entry.path.clone(), kind: root_entry.kind, size, children: vec![] }
+    };
+
+    let mut issues = ctx.issues.into_inner().unwrap();
+    issues.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(ScanReport {
+        total_size: node.size,
+        root: node,
+        files: ctx.files.into_inner(),
+        dirs: ctx.dirs.into_inner(),
+        largest_files: ctx.largest.into_inner().unwrap(),
+        issues,
+    })
+}
+
+fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
+    let dirs_so_far = ctx.dirs.fetch_add(1, Ordering::Relaxed) + 1;
+    ctx.progress.on_dir_scanned(dirs_so_far, &dir.path);
+
+    let mut node = Node {
+        path: dir.path.clone(),
+        kind: NodeKind::Dir,
+        size: ctx.charge(dir),
+        children: vec![],
+    };
+
+    let listing = match ctx.fs.read_dir(&dir.path) {
+        Ok(l) => l,
+        Err(e) => {
+            ctx.issues.lock().unwrap().push(ScanIssue::from_io(dir.path.clone(), &e));
+            return node;
+        }
+    };
+    ctx.issues.lock().unwrap().extend(listing.issues);
+
+    let keep_children = depth_left > 0;
+    let mut subdirs = Vec::new();
+    let mut local_largest = Vec::new();
+
+    for e in listing.entries {
+        if e.kind == NodeKind::Dir {
+            subdirs.push(e);
+            continue;
+        }
+        ctx.files.fetch_add(1, Ordering::Relaxed);
+        let size = ctx.charge(&e);
+        node.size += size;
+        if e.kind == NodeKind::File {
+            local_largest.push(LargeFile { path: e.path.clone(), size });
+        }
+        if keep_children {
+            node.children.push(Node { path: e.path, kind: e.kind, size, children: vec![] });
+        }
+    }
+
+    // Only this directory's N largest files can make the global top.
+    local_largest.sort_by(|a, b| b.size.cmp(&a.size));
+    local_largest.truncate(ctx.top_files);
+    ctx.merge_largest(local_largest);
+
+    let sub_nodes: Vec<Node> = subdirs
+        .par_iter()
+        .map(|d| scan_dir(ctx, d, depth_left.saturating_sub(1)))
+        .collect();
+    for s in sub_nodes {
+        node.size += s.size;
+        if keep_children {
+            node.children.push(s);
+        }
+    }
+
+    node.children
+        .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+    node
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::NoProgress;
+    use crate::testing::FakeFileSystem;
+
+    fn sample() -> FakeFileSystem {
+        let mut fs = FakeFileSystem::new();
+        fs.dir("/r", 0);
+        fs.file("/r/a.bin", 4_000);
+        fs.dir("/r/sub", 0);
+        fs.file("/r/sub/b.bin", 9_000);
+        fs.dir("/r/sub/deep", 0);
+        fs.file("/r/sub/deep/c.bin", 1_000);
+        fs
+    }
+
+    #[test]
+    fn aggregates_sizes_beyond_depth() {
+        let fs = sample();
+        let opts = ScanOptions { depth: 1, top_files: 10 };
+        let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
+        assert_eq!(r.total_size, 14_000);
+        assert_eq!(r.files, 3);
+        assert_eq!(r.dirs, 3);
+        // depth=1: direct children only, no grandchildren, but with accumulated size.
+        let sub = &r.root.children[0];
+        assert_eq!(sub.path, Path::new("/r/sub"));
+        assert_eq!(sub.size, 10_000);
+        assert!(sub.children.is_empty());
+    }
+
+    #[test]
+    fn top_files_sorted_and_truncated() {
+        let fs = sample();
+        let opts = ScanOptions { depth: 0, top_files: 2 };
+        let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
+        let sizes: Vec<u64> = r.largest_files.iter().map(|f| f.size).collect();
+        assert_eq!(sizes, vec![9_000, 4_000]);
+    }
+
+    #[test]
+    fn hardlinks_counted_once() {
+        let mut fs = FakeFileSystem::new();
+        fs.dir("/r", 0);
+        fs.hardlink("/r/x", "/r/y", 5_000, 1, 42);
+        let r = scan(&fs, Path::new("/r"), &ScanOptions::default(), &NoProgress).unwrap();
+        assert_eq!(r.total_size, 5_000);
+    }
+
+    #[test]
+    fn unreadable_dir_is_reported_not_fatal() {
+        let mut fs = sample();
+        fs.deny("/r/sub");
+        let r = scan(&fs, Path::new("/r"), &ScanOptions::default(), &NoProgress).unwrap();
+        assert_eq!(r.total_size, 4_000);
+        assert_eq!(r.issues.len(), 1);
+        assert_eq!(r.issues[0].path, Path::new("/r/sub"));
+    }
+
+    #[test]
+    fn missing_root_is_an_error() {
+        let fs = FakeFileSystem::new();
+        assert!(scan(&fs, Path::new("/nope"), &ScanOptions::default(), &NoProgress).is_err());
+    }
+}

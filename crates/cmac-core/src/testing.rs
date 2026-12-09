@@ -1,0 +1,86 @@
+//! In-memory file system for use-case tests (no real disk access).
+
+use crate::domain::NodeKind;
+use crate::ports::{DirListing, FileId, FileSystem, FsEntry};
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Default)]
+pub struct FakeFileSystem {
+    entries: HashMap<PathBuf, FsEntry>,
+    children: HashMap<PathBuf, Vec<PathBuf>>,
+    denied: HashSet<PathBuf>,
+}
+
+impl FakeFileSystem {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn insert(&mut self, e: FsEntry) {
+        if let Some(parent) = e.path.parent() {
+            self.children.entry(parent.to_path_buf()).or_default().push(e.path.clone());
+        }
+        self.entries.insert(e.path.clone(), e);
+    }
+
+    pub fn dir(&mut self, path: &str, disk_size: u64) {
+        self.insert(FsEntry {
+            path: path.into(),
+            kind: NodeKind::Dir,
+            disk_size,
+            id: None,
+            nlink: 1,
+        });
+    }
+
+    pub fn file(&mut self, path: &str, disk_size: u64) {
+        self.insert(FsEntry {
+            path: path.into(),
+            kind: NodeKind::File,
+            disk_size,
+            id: None,
+            nlink: 1,
+        });
+    }
+
+    /// Two paths pointing to the same inode.
+    pub fn hardlink(&mut self, a: &str, b: &str, disk_size: u64, dev: u64, ino: u64) {
+        for p in [a, b] {
+            self.insert(FsEntry {
+                path: p.into(),
+                kind: NodeKind::File,
+                disk_size,
+                id: Some(FileId { dev, ino }),
+                nlink: 2,
+            });
+        }
+    }
+
+    /// Simulates a directory without read permission.
+    pub fn deny(&mut self, path: &str) {
+        self.denied.insert(path.into());
+    }
+}
+
+impl FileSystem for FakeFileSystem {
+    fn stat(&self, path: &Path) -> io::Result<FsEntry> {
+        self.entries
+            .get(path)
+            .cloned()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    fn read_dir(&self, path: &Path) -> io::Result<DirListing> {
+        if self.denied.contains(path) {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        let entries = self
+            .children
+            .get(path)
+            .map(|c| c.iter().map(|p| self.entries[p].clone()).collect())
+            .unwrap_or_default();
+        Ok(DirListing { entries, issues: vec![] })
+    }
+}
