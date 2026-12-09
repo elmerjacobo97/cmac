@@ -1,7 +1,8 @@
 //! In-memory file system for use-case tests (no real disk access).
 
 use crate::domain::NodeKind;
-use crate::ports::{DirListing, FileId, FileSystem, FsEntry};
+use crate::ports::{DirListing, FileId, FileSystem, FsEntry, Trasher};
+use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,17 @@ impl FakeFileSystem {
         self.insert(FsEntry {
             path: path.into(),
             kind: NodeKind::File,
+            disk_size,
+            id: None,
+            nlink: 1,
+            modified: None,
+        });
+    }
+
+    pub fn symlink(&mut self, path: &str, disk_size: u64) {
+        self.insert(FsEntry {
+            path: path.into(),
+            kind: NodeKind::Symlink,
             disk_size,
             id: None,
             nlink: 1,
@@ -98,5 +110,48 @@ impl FileSystem for FakeFileSystem {
             .map(|c| c.iter().map(|p| self.entries[p].clone()).collect())
             .unwrap_or_default();
         Ok(DirListing { entries, issues: vec![] })
+    }
+}
+
+/// Records what would be removed, without touching anything.
+#[derive(Default)]
+pub struct FakeTrasher {
+    trashed: Mutex<Vec<PathBuf>>,
+    removed: Mutex<Vec<PathBuf>>,
+    failing: Mutex<HashSet<PathBuf>>,
+}
+
+impl FakeTrasher {
+    pub fn trashed(&self) -> Vec<PathBuf> {
+        self.trashed.lock().unwrap().clone()
+    }
+
+    pub fn removed(&self) -> Vec<PathBuf> {
+        self.removed.lock().unwrap().clone()
+    }
+
+    pub fn fail_on(&self, path: &str) {
+        self.failing.lock().unwrap().insert(path.into());
+    }
+
+    fn check(&self, path: &Path) -> io::Result<()> {
+        if self.failing.lock().unwrap().contains(path) {
+            return Err(io::Error::other("simulated failure"));
+        }
+        Ok(())
+    }
+}
+
+impl Trasher for FakeTrasher {
+    fn trash(&self, path: &Path) -> io::Result<()> {
+        self.check(path)?;
+        self.trashed.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+
+    fn remove_permanently(&self, path: &Path) -> io::Result<()> {
+        self.check(path)?;
+        self.removed.lock().unwrap().push(path.to_path_buf());
+        Ok(())
     }
 }

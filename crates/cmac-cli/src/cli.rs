@@ -15,6 +15,8 @@ pub enum Command {
     Scan(ScanArgs),
     /// Summarize reclaimable space by known category, with a risk level (read-only)
     Stats(StatsArgs),
+    /// Plan what to clean and, with --apply, move it to the Trash
+    Clean(CleanArgs),
 }
 
 #[derive(Args)]
@@ -51,6 +53,37 @@ pub struct StatsArgs {
     #[arg(long)]
     pub json: bool,
     /// Also list every path inside each category
+    #[arg(short, long)]
+    pub verbose: bool,
+}
+
+#[derive(Args)]
+pub struct CleanArgs {
+    /// Category to clean (see `cmac stats` ids). Repeatable. Default: every `safe` category
+    #[arg(short, long = "category", value_name = "ID")]
+    pub categories: Vec<String>,
+    /// Only these items, by id from a previous dry run (comma separated or repeated)
+    #[arg(long, value_name = "ID", value_delimiter = ',')]
+    pub ids: Vec<String>,
+    /// Folder to search for project artifacts (node_modules, target/, ...). Repeatable
+    #[arg(long = "projects", value_name = "DIR")]
+    pub projects: Vec<PathBuf>,
+    /// For age-based categories (Downloads): only items not modified for this many days
+    #[arg(long, value_name = "DAYS")]
+    pub older_than_days: Option<u64>,
+    /// Actually remove the items. Without it, nothing is touched (dry run)
+    #[arg(long)]
+    pub apply: bool,
+    /// Delete for good instead of moving to the Trash (cannot be undone)
+    #[arg(long, requires = "apply")]
+    pub permanent: bool,
+    /// Do not ask for confirmation (required when not running in a terminal)
+    #[arg(short, long)]
+    pub yes: bool,
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
+    /// List every item instead of the top 15
     #[arg(short, long)]
     pub verbose: bool,
 }

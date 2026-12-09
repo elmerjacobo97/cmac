@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 cmac-core = { version = "0.1.0", path = "../cmac-core" }
+trash = "5.4.0"
 
 [lints]
 workspace = true

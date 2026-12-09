@@ -2,7 +2,7 @@
 
 A command-line tool written in Rust to find out what is eating your Mac's disk space and, soon, to clean it up safely. No GUI, no web interface: just a fast CLI with human-readable tables and a stable JSON output that scripts and AI agents can consume.
 
-> **Status:** early development. Everything shipped so far is **read-only**: `cmac` never deletes or modifies anything yet.
+> **Status:** early development. `scan` and `stats` are read-only. `clean` is the only command that changes your disk, and it does nothing unless you pass `--apply`.
 
 ## Features
 
@@ -10,7 +10,7 @@ A command-line tool written in Rust to find out what is eating your Mac's disk s
 |-------|---------|--------|
 | 1 | `cmac scan`: disk usage analyzer (what takes the most space) | Done |
 | 2 | `cmac stats`: reclaimable space by known category, with risk levels | Done |
-| 3 | `cmac clean`: plan, then apply (moves to Trash, dry-run by default) | Planned |
+| 3 | `cmac clean`: plan, then apply (moves to Trash, dry-run by default) | Done |
 | 4 | `cmac apps` / `cmac uninstall`: app uninstaller that finds leftovers in `~/Library` | Planned |
 | 5 | Duplicates, large/old files, launch agents | Planned |
 | 6 | Agent skill (`SKILL.md`) so an AI agent can decide what to clean, with your approval | Planned |
@@ -126,6 +126,42 @@ With `--projects <DIR>` it also finds, inside your project folders:
 
 Matched folders are not searched further, so nested `node_modules` are not double-counted. Nested locations such as `~/Library/Caches/Homebrew` are subtracted from their parent (`App caches`) so totals never overlap.
 
+### `cmac clean`: plan, then apply
+
+```sh
+cmac clean [OPTIONS]            # dry run: shows the plan, changes nothing
+cmac clean [OPTIONS] --apply    # moves the planned items to the Trash
+```
+
+| Option | Description |
+|--------|-------------|
+| `-c, --category <ID>` | Category to clean (ids from `cmac stats`). Repeatable. Default: every `safe` category |
+| `--ids <ID,ID>` | Only these items, by id from a previous dry run |
+| `--projects <DIR>` | Also look for project artifacts here (`node_modules`, `target/`, ...). Repeatable |
+| `--older-than-days <N>` | For Downloads: only items not modified for N days (default 30) |
+| `--apply` | Actually remove the items. Without it nothing is touched |
+| `--permanent` | Delete for good instead of using the Trash (requires `--apply`) |
+| `-y, --yes` | Skip the confirmation prompt (required when not in a terminal, and with `--json`) |
+| `-v, --verbose` | List every item instead of the 15 biggest |
+| `--json` | JSON output |
+
+```sh
+cmac clean                                        # plan for all safe categories
+cmac clean --projects ~/Projects                  # include node_modules, target/, ...
+cmac clean -c dot-cache                           # a `review` category must be named explicitly
+cmac clean --ids c-b851ce68ff,c-74c3ae4e56 --apply
+cmac clean -c trash --apply --permanent           # empty the Trash (permanent by nature)
+```
+
+How it works:
+- **Plan, then apply.** The dry run lists items with stable ids (`c-` + a hash of the path). `--apply` re-plans against the live disk and only touches what still matches, so ids from an earlier dry run stay valid and a stale plan cannot hit anything new.
+- **Items are the children of a location**, never the location itself: `~/Library/Caches` stays, each app's cache folder is one item you can drop. Project artifacts are removed whole.
+- **Trash by default.** Items go to the Trash and the space is **not** freed until you empty it. cmac uses `NSFileManager`, which needs no extra permissions; Finder's "Put Back" may not be offered, but you can drag items out of the Trash. On external volumes the item goes to that volume's `.Trashes`.
+- `review` categories are never included by default, only when you name them (`-c`) or pick their ids (`--ids`).
+- **Never cleaned by cmac** (it points you to the right tool instead): Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives.
+- The Trash category can only be emptied with `--permanent`.
+- Quit apps first: removing the cache of a running app can make it misbehave until restart.
+
 ## JSON output
 
 Every command supports `--json`. The output carries a `schema_version` (currently `1`) and a `command` field; the shape only changes incompatibly when `schema_version` is bumped. Errors that did not stop the run (for example permission denied) are reported in `issues` with a `permission_denied` flag.
@@ -150,9 +186,11 @@ Dependencies point inward: `cmac-cli -> cmac-core::app -> cmac-core::domain`. `c
 
 ### Safety
 
-- Everything shipped so far is read-only.
-- `cmac-core::safety::is_protected` lists paths that must never be removed (`/System`, `/Applications`, `~`, `~/Library`, `~/Documents`, `~/.ssh`, ...). A test ensures no catalog rule points at one. The upcoming cleaner will enforce it for every deletion, whichever frontend asks.
-- The planned cleaner moves items to the Trash by default and does a dry run first; permanent deletion will require an explicit flag.
+- `scan` and `stats` are read-only. `clean` is a dry run unless `--apply` is given.
+- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via `app::apply_clean`.
+- Before touching each item, `apply_clean` re-checks the live disk and refuses anything that: is a protected path (`/System`, `/Applications`, `~`, `~/Library`, `~/Documents`, `~/.ssh`, ...), is not strictly inside your home or a `--projects` folder (no `..` traversal, no `/Users/me2` prefix tricks), is a category location itself, changed type since the plan, or is a mount point.
+- Symlinks are never followed: a symlinked location is skipped, a symlink inside a tree is removed as a link, and permanent deletion never reaches a link's target (tested).
+- Permanent deletion needs `--apply --permanent`, plus typing `delete` in a terminal (or `--yes`).
 
 ## Development
 
@@ -167,6 +205,7 @@ Conventions: code, comments and CLI output are in English. Use cases return data
 ## Known limitations
 
 - `scan /` skips `/System/Volumes` to avoid counting the Data volume twice (APFS firmlinks); the total can differ a few percent from `df` because of snapshots and unreadable paths.
+- `cmac clean --apply` cannot be undone with Finder's "Put Back" (see above); items stay recoverable in the Trash until you empty it.
 - `--projects` over very large trees can take a while (about 30 s for ~140 GB of projects).
 - Generic `build/` and `dist/` folders are not detected yet (too many false positives).
 - The age of Downloads files uses modification time, which can understate how old a download is if it was moved or edited.

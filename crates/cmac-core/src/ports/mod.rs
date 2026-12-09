@@ -36,6 +36,15 @@ pub trait FileSystem: Send + Sync {
     fn read_dir(&self, path: &Path) -> io::Result<DirListing>;
 }
 
+/// The only way cmac removes anything. Implemented in infrastructure and reachable
+/// from core exclusively through `app::apply_clean`.
+pub trait Trasher {
+    /// Move to the Trash (recoverable).
+    fn trash(&self, path: &Path) -> io::Result<()>;
+    /// Delete for good. Must never follow symlinks.
+    fn remove_permanently(&self, path: &Path) -> io::Result<()>;
+}
+
 /// Progress receiver; each frontend renders it its own way.
 pub trait ProgressSink: Send + Sync {
     fn on_dir_scanned(&self, dirs_so_far: u64, current: &Path);
