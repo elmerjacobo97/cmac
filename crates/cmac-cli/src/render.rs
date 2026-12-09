@@ -1,6 +1,7 @@
 use cmac_core::domain::{CategoryStat, Node, NodeKind, Risk, ScanIssue, ScanReport, Size, StatsReport};
 use cmac_core::ports::ProgressSink;
-use comfy_table::{Cell, CellAlignment, Table, presets::NOTHING};
+use comfy_table::presets::UTF8_FULL_CONDENSED;
+use comfy_table::{Attribute, Cell, CellAlignment, Color, ContentArrangement, Table};
 use indicatif::{ProgressBar, ProgressStyle};
 use std::path::Path;
 use std::time::Duration;
@@ -23,36 +24,84 @@ impl Spinner {
 impl ProgressSink for Spinner {
     fn on_dir_scanned(&self, dirs: u64, current: &Path) {
         self.0.set_position(dirs);
-        // Evita reconstruir el mensaje en cada directorio.
+        // Avoid rebuilding the message for every directory.
         if dirs % 64 == 0 {
             self.0.set_message(current.display().to_string());
         }
     }
 }
 
+const BAR_WIDTH: usize = 14;
+
+/// Rounded-border table, adapted to the terminal width.
+fn table() -> Table {
+    let mut t = Table::new();
+    t.load_style(UTF8_FULL_CONDENSED.with_rounded_corners())
+        .set_content_arrangement(ContentArrangement::Dynamic);
+    t
+}
+
+fn header(label: &str, align: CellAlignment) -> Cell {
+    Cell::new(label).add_attribute(Attribute::Bold).fg(Color::Cyan).set_alignment(align)
+}
+
+/// Hotter colors for bigger sizes so the eye lands on what matters.
+fn size_color(bytes: u64) -> Color {
+    match bytes {
+        b if b >= 10_000_000_000 => Color::Red,
+        b if b >= 1_000_000_000 => Color::Yellow,
+        b if b >= 100_000_000 => Color::Green,
+        _ => Color::Grey,
+    }
+}
+
+fn risk_color(risk: Risk) -> Color {
+    match risk {
+        Risk::Safe => Color::Green,
+        Risk::Review => Color::Yellow,
+        Risk::Dangerous => Color::Red,
+    }
+}
+
+fn size_cell(bytes: u64) -> Cell {
+    Cell::new(Size(bytes))
+        .add_attribute(Attribute::Bold)
+        .fg(size_color(bytes))
+        .set_alignment(CellAlignment::Right)
+}
+
+/// `████░░░░░░░░░░` filled proportionally to `fraction` (0.0..=1.0).
+fn bar(fraction: f64) -> String {
+    let filled = ((fraction.clamp(0.0, 1.0) * BAR_WIDTH as f64).round() as usize).min(BAR_WIDTH);
+    let filled = if fraction > 0.0 { filled.max(1) } else { 0 };
+    format!("{}{}", "█".repeat(filled), "░".repeat(BAR_WIDTH - filled))
+}
+
 pub fn scan_report(r: &ScanReport, top: usize, show_empty: bool) {
     println!(
-        "{}  {}  ({} files, {} folders)\n",
+        "\n {}  {}  {}",
         r.root.path.display(),
         Size(r.total_size),
-        r.files,
-        r.dirs
+        format!("({} files, {} folders)", r.files, r.dirs)
     );
+    println!();
 
-    let mut table = Table::new();
-    table.load_style(NOTHING);
-    add_rows(&mut table, &r.root, r.total_size, 0, true, show_empty);
-    println!("{table}");
+    let mut t = table();
+    t.set_header(vec![
+        header("SIZE", CellAlignment::Right),
+        header("%", CellAlignment::Right),
+        header("USAGE", CellAlignment::Left),
+        header("NAME", CellAlignment::Left),
+    ]);
+    add_rows(&mut t, &r.root, r.total_size, 0, true, show_empty);
+    println!("{t}");
 
     if top > 0 && !r.largest_files.is_empty() {
-        println!("\nLargest files:");
-        let mut t = Table::new();
-        t.load_style(NOTHING);
+        println!("\n Largest files");
+        let mut t = table();
+        t.set_header(vec![header("SIZE", CellAlignment::Right), header("PATH", CellAlignment::Left)]);
         for f in &r.largest_files {
-            t.add_row(vec![
-                Cell::new(Size(f.size)).set_alignment(CellAlignment::Right),
-                Cell::new(f.path.display()),
-            ]);
+            t.add_row(vec![size_cell(f.size), Cell::new(f.path.display())]);
         }
         println!("{t}");
     }
@@ -60,49 +109,26 @@ pub fn scan_report(r: &ScanReport, top: usize, show_empty: bool) {
     print_issues(&r.issues);
 }
 
-fn print_issues(issues: &[ScanIssue]) {
-    const SHOWN: usize = 5;
-    let (denied, other): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.permission_denied);
-
-    if !denied.is_empty() {
-        println!("\n{} paths skipped: permission denied", denied.len());
-        for i in denied.iter().take(SHOWN) {
-            println!("  {}", i.path.display());
-        }
-        if denied.len() > SHOWN {
-            println!("  ... and {} more", denied.len() - SHOWN);
-        }
-        println!(
-            "Sizes may be underreported. To include these paths, grant your terminal access in\n\
-             System Settings > Privacy & Security > Full Disk Access, then restart it."
-        );
-    }
-    if !other.is_empty() {
-        println!("\n{} paths skipped: read errors", other.len());
-        for i in other.iter().take(SHOWN) {
-            println!("  {}: {}", i.path.display(), i.message);
-        }
-        if other.len() > SHOWN {
-            println!("  ... and {} more", other.len() - SHOWN);
-        }
-    }
-}
-
 fn add_rows(t: &mut Table, n: &Node, total: u64, level: usize, is_root: bool, show_empty: bool) {
     if !is_root && (n.size > 0 || show_empty) {
-        let pct = if total == 0 { 0.0 } else { n.size as f64 * 100.0 / total as f64 };
+        let fraction = if total == 0 { 0.0 } else { n.size as f64 / total as f64 };
         let name = n.path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let suffix = match n.kind {
-            NodeKind::Dir => "/",
-            NodeKind::Symlink => "@",
-            _ => "",
+        let indent = "  ".repeat(level - 1);
+        let name_cell = match n.kind {
+            NodeKind::Dir => Cell::new(format!("{indent}{name}/")).fg(Color::Blue).add_attribute(Attribute::Bold),
+            NodeKind::Symlink => Cell::new(format!("{indent}{name}@")).fg(Color::Magenta),
+            _ => Cell::new(format!("{indent}{name}")),
         };
-        let bar = "█".repeat((pct / 5.0).round() as usize);
+        let bar_color = match fraction {
+            f if f >= 0.40 => Color::Red,
+            f if f >= 0.15 => Color::Yellow,
+            _ => Color::Cyan,
+        };
         t.add_row(vec![
-            Cell::new(Size(n.size)).set_alignment(CellAlignment::Right),
-            Cell::new(format!("{pct:4.1}%")).set_alignment(CellAlignment::Right),
-            Cell::new(bar),
-            Cell::new(format!("{}{name}{suffix}", "  ".repeat(level - 1))),
+            size_cell(n.size),
+            Cell::new(format!("{:.1}%", fraction * 100.0)).set_alignment(CellAlignment::Right),
+            Cell::new(bar(fraction)).fg(bar_color),
+            name_cell,
         ]);
     }
     for c in &n.children {
@@ -112,34 +138,39 @@ fn add_rows(t: &mut Table, n: &Node, total: u64, level: usize, is_root: bool, sh
 
 pub fn stats_report(r: &StatsReport, min_bytes: u64, verbose: bool) {
     let shown: Vec<&CategoryStat> = r.categories.iter().filter(|c| c.total >= min_bytes).collect();
+    println!();
     if shown.is_empty() {
-        println!("Nothing found to report.");
+        println!(" Nothing found to report.");
     } else {
-        let mut t = Table::new();
-        t.load_style(NOTHING);
+        let max = shown.iter().map(|c| c.total).max().unwrap_or(1).max(1);
+        let mut t = table();
         t.set_header(vec![
-            Cell::new("SIZE").set_alignment(CellAlignment::Right),
-            Cell::new("RISK"),
-            Cell::new("CATEGORY"),
-            Cell::new("ID"),
+            header("SIZE", CellAlignment::Right),
+            header("USAGE", CellAlignment::Left),
+            header("RISK", CellAlignment::Left),
+            header("CATEGORY", CellAlignment::Left),
+            header("ID", CellAlignment::Left),
         ]);
         for c in &shown {
+            let color = risk_color(c.category.risk);
             let mut name = c.category.name.to_string();
             if let (Some(old), Some(days)) = (c.old_bytes, c.old_after_days) {
-                name.push_str(&format!("  ({} older than {days} days)", Size(old)));
+                name.push_str(&format!("\n{} older than {days} days", Size(old)));
             }
             t.add_row(vec![
-                Cell::new(Size(c.total)).set_alignment(CellAlignment::Right),
-                Cell::new(c.category.risk.as_str()),
-                Cell::new(name),
-                Cell::new(c.category.id),
+                size_cell(c.total),
+                Cell::new(bar(c.total as f64 / max as f64)).fg(color),
+                Cell::new(format!("● {}", c.category.risk.as_str())).fg(color),
+                Cell::new(name).add_attribute(Attribute::Bold),
+                Cell::new(c.category.id).add_attribute(Attribute::Dim),
             ]);
             if verbose {
                 for p in &c.paths {
                     t.add_row(vec![
-                        Cell::new(Size(p.size)).set_alignment(CellAlignment::Right),
+                        Cell::new(Size(p.size)).set_alignment(CellAlignment::Right).add_attribute(Attribute::Dim),
                         Cell::new(""),
-                        Cell::new(format!("  {}", p.path.display())),
+                        Cell::new(""),
+                        Cell::new(format!("└ {}", p.path.display())).add_attribute(Attribute::Dim),
                         Cell::new(""),
                     ]);
                 }
@@ -148,10 +179,59 @@ pub fn stats_report(r: &StatsReport, min_bytes: u64, verbose: bool) {
         println!("{t}");
     }
 
-    println!(
-        "\nSafe to clean: {}   Needs review: {}",
-        Size(r.total_for(Risk::Safe)),
-        Size(r.total_for(Risk::Review))
-    );
+    let safe = r.total_for(Risk::Safe);
+    let review = r.total_for(Risk::Review);
+    let mut s = table();
+    s.add_row(vec![
+        Cell::new("● Safe to clean").fg(Color::Green).add_attribute(Attribute::Bold),
+        size_cell(safe),
+    ]);
+    s.add_row(vec![
+        Cell::new("● Needs review").fg(Color::Yellow).add_attribute(Attribute::Bold),
+        size_cell(review),
+    ]);
+    s.add_row(vec![
+        Cell::new("Total reclaimable").add_attribute(Attribute::Bold),
+        size_cell(safe + review),
+    ]);
+    println!("\n{s}");
+    println!(" safe = regenerates on its own   review = may hold files you care about");
     print_issues(&r.issues);
+}
+
+fn print_issues(issues: &[ScanIssue]) {
+    const SHOWN: usize = 5;
+    let (denied, other): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.permission_denied);
+
+    if !denied.is_empty() {
+        let mut t = table();
+        t.set_header(vec![Cell::new(format!("⚠ {} paths skipped: permission denied", denied.len()))
+            .fg(Color::Yellow)
+            .add_attribute(Attribute::Bold)]);
+        for i in denied.iter().take(SHOWN) {
+            t.add_row(vec![i.path.display().to_string()]);
+        }
+        if denied.len() > SHOWN {
+            t.add_row(vec![format!("... and {} more", denied.len() - SHOWN)]);
+        }
+        t.add_row(vec![
+            "Sizes may be underreported. Grant your terminal access in System Settings > \
+             Privacy & Security > Full Disk Access, then restart it."
+                .to_string(),
+        ]);
+        println!("\n{t}");
+    }
+    if !other.is_empty() {
+        let mut t = table();
+        t.set_header(vec![Cell::new(format!("⚠ {} paths skipped: read errors", other.len()))
+            .fg(Color::Yellow)
+            .add_attribute(Attribute::Bold)]);
+        for i in other.iter().take(SHOWN) {
+            t.add_row(vec![format!("{}: {}", i.path.display(), i.message)]);
+        }
+        if other.len() > SHOWN {
+            t.add_row(vec![format!("... and {} more", other.len() - SHOWN)]);
+        }
+        println!("\n{t}");
+    }
 }
