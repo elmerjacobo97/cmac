@@ -2,7 +2,7 @@ use crate::domain::{LargeFile, Node, NodeKind, ScanIssue, ScanReport};
 use crate::ports::{FileId, FileSystem, FsEntry, ProgressSink};
 use rayon::prelude::*;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,11 +12,15 @@ pub struct ScanOptions {
     pub depth: usize,
     /// Number of largest files to report.
     pub top_files: usize,
+    /// Do not descend into directories on a different device than the root (like `du -x`).
+    pub same_device: bool,
+    /// Directories to leave out entirely (e.g. firmlink duplicates on macOS).
+    pub skip_paths: Vec<PathBuf>,
 }
 
 impl Default for ScanOptions {
     fn default() -> Self {
-        Self { depth: 2, top_files: 10 }
+        Self { depth: 2, top_files: 10, same_device: false, skip_paths: Vec::new() }
     }
 }
 
@@ -34,6 +38,9 @@ struct Ctx<'a> {
     fs: &'a dyn FileSystem,
     progress: &'a dyn ProgressSink,
     top_files: usize,
+    same_device: bool,
+    skip_paths: &'a [PathBuf],
+    root_dev: Option<u64>,
     seen_links: Mutex<HashSet<FileId>>,
     issues: Mutex<Vec<ScanIssue>>,
     largest: Mutex<Vec<LargeFile>>,
@@ -80,6 +87,9 @@ pub fn scan(
         fs,
         progress,
         top_files: opts.top_files,
+        same_device: opts.same_device,
+        skip_paths: &opts.skip_paths,
+        root_dev: root_entry.id.map(|i| i.dev),
         seen_links: Mutex::default(),
         issues: Mutex::default(),
         largest: Mutex::default(),
@@ -136,6 +146,12 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
 
     for e in listing.entries {
         if e.kind == NodeKind::Dir {
+            if ctx.skip_paths.contains(&e.path) {
+                continue;
+            }
+            if ctx.same_device && e.id.map(|i| i.dev) != ctx.root_dev {
+                continue;
+            }
             subdirs.push(e);
             continue;
         }
@@ -191,7 +207,7 @@ mod tests {
     #[test]
     fn aggregates_sizes_beyond_depth() {
         let fs = sample();
-        let opts = ScanOptions { depth: 1, top_files: 10 };
+        let opts = ScanOptions { depth: 1, top_files: 10, ..Default::default() };
         let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
         assert_eq!(r.total_size, 14_000);
         assert_eq!(r.files, 3);
@@ -206,7 +222,7 @@ mod tests {
     #[test]
     fn top_files_sorted_and_truncated() {
         let fs = sample();
-        let opts = ScanOptions { depth: 0, top_files: 2 };
+        let opts = ScanOptions { depth: 0, top_files: 2, ..Default::default() };
         let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
         let sizes: Vec<u64> = r.largest_files.iter().map(|f| f.size).collect();
         assert_eq!(sizes, vec![9_000, 4_000]);
@@ -229,6 +245,30 @@ mod tests {
         assert_eq!(r.total_size, 4_000);
         assert_eq!(r.issues.len(), 1);
         assert_eq!(r.issues[0].path, Path::new("/r/sub"));
+    }
+
+    #[test]
+    fn same_device_skips_other_mounts() {
+        let mut fs = FakeFileSystem::new();
+        fs.dir_on_device("/r", 1);
+        fs.file("/r/a", 1_000);
+        fs.dir_on_device("/r/mnt", 2);
+        fs.file("/r/mnt/big", 50_000);
+        let opts = ScanOptions { same_device: true, ..Default::default() };
+        let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
+        assert_eq!(r.total_size, 1_000);
+        let r = scan(&fs, Path::new("/r"), &ScanOptions::default(), &NoProgress).unwrap();
+        assert_eq!(r.total_size, 51_000);
+    }
+
+    #[test]
+    fn skip_paths_are_left_out() {
+        let mut fs = sample();
+        fs.dir("/r/dup", 0);
+        fs.file("/r/dup/x", 70_000);
+        let opts = ScanOptions { skip_paths: vec!["/r/dup".into()], ..Default::default() };
+        let r = scan(&fs, Path::new("/r"), &opts, &NoProgress).unwrap();
+        assert_eq!(r.total_size, 14_000);
     }
 
     #[test]

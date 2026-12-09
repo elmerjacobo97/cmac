@@ -7,4 +7,6 @@
 pub mod app;
 pub mod domain;
 pub mod ports;
+pub mod rules;
+pub mod safety;
 pub mod testing;

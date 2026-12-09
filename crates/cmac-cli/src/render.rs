@@ -1,4 +1,4 @@
-use cmac_core::domain::{Node, NodeKind, ScanReport, Size};
+use cmac_core::domain::{CategoryStat, Node, NodeKind, Risk, ScanIssue, ScanReport, Size, StatsReport};
 use cmac_core::ports::ProgressSink;
 use comfy_table::{Cell, CellAlignment, Table, presets::NOTHING};
 use indicatif::{ProgressBar, ProgressStyle};
@@ -30,7 +30,7 @@ impl ProgressSink for Spinner {
     }
 }
 
-pub fn scan_report(r: &ScanReport, top: usize) {
+pub fn scan_report(r: &ScanReport, top: usize, show_empty: bool) {
     println!(
         "{}  {}  ({} files, {} folders)\n",
         r.root.path.display(),
@@ -41,7 +41,7 @@ pub fn scan_report(r: &ScanReport, top: usize) {
 
     let mut table = Table::new();
     table.load_style(NOTHING);
-    add_rows(&mut table, &r.root, r.total_size, 0, true);
+    add_rows(&mut table, &r.root, r.total_size, 0, true, show_empty);
     println!("{table}");
 
     if top > 0 && !r.largest_files.is_empty() {
@@ -57,12 +57,12 @@ pub fn scan_report(r: &ScanReport, top: usize) {
         println!("{t}");
     }
 
-    print_issues(r);
+    print_issues(&r.issues);
 }
 
-fn print_issues(r: &ScanReport) {
+fn print_issues(issues: &[ScanIssue]) {
     const SHOWN: usize = 5;
-    let (denied, other): (Vec<_>, Vec<_>) = r.issues.iter().partition(|i| i.permission_denied);
+    let (denied, other): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.permission_denied);
 
     if !denied.is_empty() {
         println!("\n{} paths skipped: permission denied", denied.len());
@@ -88,8 +88,8 @@ fn print_issues(r: &ScanReport) {
     }
 }
 
-fn add_rows(t: &mut Table, n: &Node, total: u64, level: usize, is_root: bool) {
-    if !is_root {
+fn add_rows(t: &mut Table, n: &Node, total: u64, level: usize, is_root: bool, show_empty: bool) {
+    if !is_root && (n.size > 0 || show_empty) {
         let pct = if total == 0 { 0.0 } else { n.size as f64 * 100.0 / total as f64 };
         let name = n.path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let suffix = match n.kind {
@@ -106,6 +106,52 @@ fn add_rows(t: &mut Table, n: &Node, total: u64, level: usize, is_root: bool) {
         ]);
     }
     for c in &n.children {
-        add_rows(t, c, total, level + 1, false);
+        add_rows(t, c, total, level + 1, false, show_empty);
     }
+}
+
+pub fn stats_report(r: &StatsReport, min_bytes: u64, verbose: bool) {
+    let shown: Vec<&CategoryStat> = r.categories.iter().filter(|c| c.total >= min_bytes).collect();
+    if shown.is_empty() {
+        println!("Nothing found to report.");
+    } else {
+        let mut t = Table::new();
+        t.load_style(NOTHING);
+        t.set_header(vec![
+            Cell::new("SIZE").set_alignment(CellAlignment::Right),
+            Cell::new("RISK"),
+            Cell::new("CATEGORY"),
+            Cell::new("ID"),
+        ]);
+        for c in &shown {
+            let mut name = c.category.name.to_string();
+            if let (Some(old), Some(days)) = (c.old_bytes, c.old_after_days) {
+                name.push_str(&format!("  ({} older than {days} days)", Size(old)));
+            }
+            t.add_row(vec![
+                Cell::new(Size(c.total)).set_alignment(CellAlignment::Right),
+                Cell::new(c.category.risk.as_str()),
+                Cell::new(name),
+                Cell::new(c.category.id),
+            ]);
+            if verbose {
+                for p in &c.paths {
+                    t.add_row(vec![
+                        Cell::new(Size(p.size)).set_alignment(CellAlignment::Right),
+                        Cell::new(""),
+                        Cell::new(format!("  {}", p.path.display())),
+                        Cell::new(""),
+                    ]);
+                }
+            }
+        }
+        println!("{t}");
+    }
+
+    println!(
+        "\nSafe to clean: {}   Needs review: {}",
+        Size(r.total_for(Risk::Safe)),
+        Size(r.total_for(Risk::Review))
+    );
+    print_issues(&r.issues);
 }

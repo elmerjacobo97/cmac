@@ -3,6 +3,7 @@
 use crate::domain::{NodeKind, ScanIssue};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// Inode identity (to avoid counting hardlinks twice).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,6 +20,7 @@ pub struct FsEntry {
     pub disk_size: u64,
     pub id: Option<FileId>,
     pub nlink: u64,
+    pub modified: Option<SystemTime>,
 }
 
 #[derive(Debug, Default)]

@@ -5,6 +5,7 @@ use crate::ports::{DirListing, FileId, FileSystem, FsEntry};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Default)]
 pub struct FakeFileSystem {
@@ -32,6 +33,7 @@ impl FakeFileSystem {
             disk_size,
             id: None,
             nlink: 1,
+            modified: None,
         });
     }
 
@@ -42,7 +44,20 @@ impl FakeFileSystem {
             disk_size,
             id: None,
             nlink: 1,
+            modified: None,
         });
+    }
+
+    /// A file with a known modification time.
+    pub fn file_modified(&mut self, path: &str, disk_size: u64, modified: SystemTime) {
+        self.file(path, disk_size);
+        self.entries.get_mut(Path::new(path)).unwrap().modified = Some(modified);
+    }
+
+    /// A directory living on a specific device (to test mount-point handling).
+    pub fn dir_on_device(&mut self, path: &str, dev: u64) {
+        self.dir(path, 0);
+        self.entries.get_mut(Path::new(path)).unwrap().id = Some(FileId { dev, ino: 0 });
     }
 
     /// Two paths pointing to the same inode.
@@ -54,6 +69,7 @@ impl FakeFileSystem {
                 disk_size,
                 id: Some(FileId { dev, ino }),
                 nlink: 2,
+                modified: None,
             });
         }
     }

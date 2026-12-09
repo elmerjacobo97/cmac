@@ -29,6 +29,7 @@ fn entry(path: &Path, m: &Metadata) -> FsEntry {
         disk_size: m.blocks() * 512,
         id: Some(FileId { dev: m.dev(), ino: m.ino() }),
         nlink: m.nlink(),
+        modified: m.modified().ok(),
     }
 }
 
