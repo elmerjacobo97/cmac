@@ -35,6 +35,10 @@ fn entry(path: &Path, m: &Metadata) -> FsEntry {
 }
 
 impl FileSystem for StdFileSystem {
+    fn read_link(&self, path: &Path) -> io::Result<std::path::PathBuf> {
+        fs::read_link(path)
+    }
+
     fn stat(&self, path: &Path) -> io::Result<FsEntry> {
         Ok(entry(path, &fs::symlink_metadata(path)?))
     }

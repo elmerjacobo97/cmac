@@ -16,6 +16,7 @@ fn pkg(name: &str, path: &str, needs: &[&str]) -> Package {
         paths: vec![path.into()],
         requested: true,
         needs: needs.iter().map(|s| s.to_string()).collect(),
+        prefix: None,
     }
 }
 
@@ -170,4 +171,38 @@ fn names_can_be_shortened_but_not_ambiguous() {
     assert_eq!(find_tool(&tools, "forge", None).unwrap().via, Via::Brew);
     assert_eq!(find_tool(&tools, "forge", Some(Via::Npm)).unwrap().name, "@me/forge");
     assert!(matches!(find_tool(&tools, "nope", None), Err(ToolError::NotFound(_))));
+}
+
+#[test]
+fn own_tools_take_every_command_that_points_into_them() {
+    let mut fs = disk();
+    for dir in [".local", ".local/bin", ".local/share", ".local/share/cursor-agent"] {
+        fs.dir(&format!("{HOME}/{dir}"), 0);
+    }
+    fs.link("/Users/me/.local/bin/cursor-agent", "/Users/me/.local/share/cursor-agent/v1/cursor-agent");
+    fs.link("/Users/me/.local/bin/agent", "../share/cursor-agent/v1/cursor-agent");
+    fs.link("/Users/me/.local/bin/other", "/Users/me/.local/share/cursor-agent-other/bin");
+    let r = list_tools(&fs, &FakePackageInspector::default(), Path::new(HOME), &NoProgress);
+    let names: Vec<_> = r.tools[0].paths.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
+    assert_eq!(names, ["cursor-agent", "cursor-agent", "agent"]);
+}
+
+#[test]
+fn two_copies_of_a_package_are_told_apart_and_removed_where_they_are() {
+    let mut packages = FakePackageInspector::default();
+    let second = Package { prefix: Some("/Users/me/.local".into()), ..pkg("cc", "/cellar/qwen-code", &[]) };
+    packages.has(Via::Npm, vec![pkg("cc", "/cellar/node", &[]), second]);
+    let fs = disk();
+    let tools = list_tools(&fs, &packages, Path::new(HOME), &NoProgress).tools;
+    assert!(matches!(find_tool(&tools, "cc", None), Err(ToolError::Ambiguous { .. })));
+    let tool = find_tool(&tools, "/cellar/qwen-code", None).unwrap();
+    assert_eq!(
+        tool.via.uninstall_command(&tool.name, tool.prefix.as_deref()).unwrap().join(" "),
+        "npm uninstall -g --prefix /Users/me/.local cc"
+    );
+    let plan = plan_tool(&fs, &FakeAppInspector::default(), &tools, tool).unwrap();
+    let r = FakePackageRemover::default();
+    let ignore = IgnoreList::default();
+    apply_tool(&fs, &FakeAppInspector::default(), &r, &FakeTrasher::default(), Path::new(HOME), &ignore, &tools, tool, &plan, Disposal::Trash);
+    assert_eq!(r.removed(), ["npm cc in /Users/me/.local"]);
 }

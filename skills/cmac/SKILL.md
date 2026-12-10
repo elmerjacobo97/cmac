@@ -36,7 +36,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | Big / old files? | `cmac large ~ --min-size 1GB --json` (`--older-than-days 365`) |
 | Background jobs, broken ones? | `cmac agents --json` |
 | Which command-line tools are installed, and how big? | `cmac tools --json` (`--all` adds dependencies) |
-| What would removing a tool take? | `cmac tools <name> --json` (add `--via` if installed twice) |
+| What would removing a tool take? | `cmac tools <name> --json` (if installed twice, add `--via`, or give `paths[0]` instead of the name) |
 | Old installers (.dmg, .pkg)? | `cmac installer --json` |
 | What did cmac remove before? | `cmac history --json` |
 

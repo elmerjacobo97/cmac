@@ -230,7 +230,7 @@ cmac tools -i              # pick tools, then what to remove of each
 - Data folders (settings, history, sessions, credentials) are kept unless you pass their id with `--ids` or tick them in `-i`; then they go to the Trash.
 - Refused: tools something else needs, running tools, `node`, `git`, `python`, `npm`, `uv`, `pipx`, `fnm`, `rust` and cmac itself. A tool run as a script (many `npm` ones) may not be detected as running.
 
-Only the `npm` on your PATH is asked, and Homebrew casks are left to `cmac apps`.
+`npm -g` is checked for the `npm` on your PATH and for `~/.local`, `~/.npm-global`, Homebrew, `/usr/local` and your fnm or nvm versions; a package in two of them is listed twice (give its path to choose). Homebrew casks are left to `cmac apps`.
 
 ### Installers
 

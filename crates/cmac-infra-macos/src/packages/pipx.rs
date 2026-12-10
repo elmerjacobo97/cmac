@@ -20,6 +20,7 @@ fn parse(list: &str, venvs: &Path) -> io::Result<Vec<Package>> {
             paths: vec![venvs.join(name)],
             requested: true,
             needs: Vec::new(),
+            prefix: None,
         })
         .collect())
 }

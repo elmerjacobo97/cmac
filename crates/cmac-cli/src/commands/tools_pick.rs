@@ -36,7 +36,10 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
                 label: t.name.clone(),
                 size: t.size + t.data_size,
                 date: None,
-                note: t.via.as_str().into(),
+                note: match &t.prefix {
+                    Some(p) => format!("{} in {}", t.via.as_str(), render::display_name(p)),
+                    None => t.via.as_str().into(),
+                },
                 detail: format!(
                     "{}{} · program {} + data {}",
                     t.paths.first().map(|p| render::display_name(p)).unwrap_or_default(),
@@ -80,7 +83,7 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
         let rows = items
             .iter()
             .map(|(t, i)| {
-                let how = match (i.category.id == PACKAGE.id).then(|| t.via.uninstall_command(&t.name)).flatten() {
+                let how = match (i.category.id == PACKAGE.id).then(|| t.via.uninstall_command(&t.name, t.prefix.as_deref())).flatten() {
                     Some(words) => words.join(" "),
                     None => i.category.name.into(),
                 };

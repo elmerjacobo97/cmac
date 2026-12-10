@@ -26,7 +26,7 @@ impl PackageInspector for MacPackages {
     fn installed(&self, via: Via) -> io::Result<Option<Vec<Package>>> {
         match via {
             Via::Brew => brew::installed(),
-            Via::Npm => npm::installed(),
+            Via::Npm => npm::installed(&self.home),
             Via::Uv => uv::installed(),
             Via::Pipx => pipx::installed(),
             Via::Cargo => cargo::installed(&self.home),
@@ -38,11 +38,11 @@ impl PackageInspector for MacPackages {
 impl PackageRemover for MacPackages {
     /// Runs exactly the command the plan showed. No shell, no `--force`, and Homebrew
     /// is told not to remove anything else on its own.
-    fn uninstall(&self, via: Via, name: &str) -> io::Result<()> {
+    fn uninstall(&self, via: Via, name: &str, prefix: Option<&std::path::Path>) -> io::Result<()> {
         if name.starts_with('-') || name.is_empty() {
             return Err(io::Error::other("unusual package name"));
         }
-        let words = via.uninstall_command(name).ok_or_else(|| io::Error::other("no uninstall command"))?;
+        let words = via.uninstall_command(name, prefix).ok_or_else(|| io::Error::other("no uninstall command"))?;
         let out = Command::new(&words[0])
             .args(&words[1..])
             .env("HOMEBREW_NO_AUTO_UPDATE", "1")

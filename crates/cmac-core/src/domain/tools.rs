@@ -1,5 +1,5 @@
 use super::clean::Skipped;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Who installed a command-line tool, and so who can remove it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Via {
     }
 
     /// The command that removes `name`. `None` for tools with their own installer.
-    pub fn uninstall_command(self, name: &str) -> Option<Vec<String>> {
+    pub fn uninstall_command(self, name: &str, prefix: Option<&Path>) -> Option<Vec<String>> {
         let words: &[&str] = match self {
             Via::Brew => &["brew", "uninstall", "--formula"],
             Via::Npm => &["npm", "uninstall", "-g"],
@@ -37,7 +37,12 @@ impl Via {
             Via::Cargo => &["cargo", "uninstall"],
             Via::Own => return None,
         };
-        Some(words.iter().copied().chain([name]).map(String::from).collect())
+        let mut command: Vec<String> = words.iter().copied().map(String::from).collect();
+        if let Some(prefix) = prefix {
+            command.extend(["--prefix".into(), prefix.display().to_string()]);
+        }
+        command.push(name.into());
+        Some(command)
     }
 }
 
@@ -56,6 +61,8 @@ pub struct Tool {
     pub requested: bool,
     /// Installed tools that depend on this one.
     pub needed_by: Vec<String>,
+    /// npm only: the folder it was installed under, when not the default one.
+    pub prefix: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default)]

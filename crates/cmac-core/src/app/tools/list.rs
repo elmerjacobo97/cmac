@@ -1,10 +1,10 @@
 //! `cmac tools`. Reads only.
 
 use rayon::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::app::scan::{ScanOptions, scan};
-use crate::domain::{Skipped, Tool, ToolsReport, Via};
+use crate::domain::{NodeKind, Skipped, Tool, ToolsReport, Via};
 use crate::ports::{FileSystem, Package, PackageInspector, ProgressSink};
 use crate::rules::tools::{OWN_TOOLS, TOOL_DATA};
 
@@ -25,8 +25,13 @@ pub fn list_tools(
         }
     }
     for own in OWN_TOOLS {
-        let paths: Vec<PathBuf> = own.paths.iter().map(|p| home.join(p)).filter(|p| fs.stat(p).is_ok()).collect();
+        let mut paths: Vec<PathBuf> = own.paths.iter().map(|p| home.join(p)).filter(|p| fs.stat(p).is_ok()).collect();
         if paths.first() == own.paths.first().map(|p| home.join(p)).as_ref() {
+            for link in links_into(fs, &home.join(".local/bin"), &paths) {
+                if !paths.contains(&link) {
+                    paths.push(link);
+                }
+            }
             let package = Package { name: own.name.into(), paths, requested: true, ..Default::default() };
             found.push((Via::Own, package));
         }
@@ -54,6 +59,7 @@ pub fn list_tools(
                 data_size,
                 requested: p.requested,
                 needed_by: needed_by(&found, *via, &p.name),
+                prefix: p.prefix.clone(),
             }
         })
         .collect();
@@ -61,6 +67,41 @@ pub fn list_tools(
         .tools
         .sort_by(|a, b| (b.size + b.data_size).cmp(&(a.size + a.data_size)).then_with(|| a.name.cmp(&b.name)));
     report
+}
+
+/// The commands in `bin` that point into one of `roots`: an installer may add more than
+/// the one named after the tool, and they would be left broken.
+fn links_into(fs: &dyn FileSystem, bin: &Path, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let Ok(listing) = fs.read_dir(bin) else { return Vec::new() };
+    let mut links: Vec<PathBuf> = listing
+        .entries
+        .into_iter()
+        .filter(|e| e.kind == NodeKind::Symlink)
+        .filter(|e| {
+            fs.read_link(&e.path).is_ok_and(|target| {
+                let target = resolve(bin, &target);
+                roots.iter().any(|r| target.starts_with(r))
+            })
+        })
+        .map(|e| e.path)
+        .collect();
+    links.sort();
+    links
+}
+
+/// `target` as seen from `dir`, with `.` and `..` worked out.
+fn resolve(dir: &Path, target: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in dir.join(target).components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn needed_by(found: &[(Via, Package)], via: Via, name: &str) -> Vec<String> {

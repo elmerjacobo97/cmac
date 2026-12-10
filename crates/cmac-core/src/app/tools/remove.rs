@@ -19,7 +19,7 @@ use crate::safety::{is_protected, is_within_allowed_roots};
 pub enum ToolError {
     #[error("no tool named {0:?}; `cmac tools --all` lists them")]
     NotFound(String),
-    #[error("{name:?} is installed more than once ({found}); choose with --via")]
+    #[error("{name:?} is installed more than once: {found}. Choose with --via, or give the path instead of the name")]
     Ambiguous { name: String, found: String },
     #[error("cmac will not remove {name}: {reason}")]
     Blocked { name: String, reason: String },
@@ -27,8 +27,12 @@ pub enum ToolError {
     UnknownIds(String),
 }
 
-/// By name, or by the part after the scope (`forge-cli` for `@someone/forge-cli`).
+/// By name, by the part after the scope (`forge-cli` for `@someone/forge-cli`), or by
+/// the install path, which tells apart two copies of one package.
 pub fn find_tool<'a>(tools: &'a [Tool], name: &str, via: Option<Via>) -> Result<&'a Tool, ToolError> {
+    if let Some(tool) = tools.iter().find(|t| t.paths.first().is_some_and(|p| p == Path::new(name))) {
+        return Ok(tool);
+    }
     let pool: Vec<&Tool> = tools.iter().filter(|t| via.is_none_or(|v| t.via == v)).collect();
     let mut found: Vec<&Tool> = pool.iter().copied().filter(|t| t.name.eq_ignore_ascii_case(name)).collect();
     if found.is_empty() {
@@ -39,7 +43,13 @@ pub fn find_tool<'a>(tools: &'a [Tool], name: &str, via: Option<Via>) -> Result<
         [] => Err(ToolError::NotFound(name.into())),
         [one] => Ok(one),
         _ => {
-            let found = found.iter().map(|t| format!("{} via {}", t.name, t.via.as_str())).collect::<Vec<_>>();
+            let found = found
+                .iter()
+                .map(|t| match t.paths.first() {
+                    Some(p) => format!("{} via {} at {}", t.name, t.via.as_str(), p.display()),
+                    None => format!("{} via {}", t.name, t.via.as_str()),
+                })
+                .collect::<Vec<_>>();
             Err(ToolError::Ambiguous { name: name.into(), found: found.join(", ") })
         }
     }
@@ -182,7 +192,7 @@ pub fn apply_tool(
             };
             let outcome = match refused.map_or_else(|| check_path(fs, home, item), Err) {
                 Err(why) => Outcome::Skipped(why),
-                Ok(()) if item.category.id == PACKAGE.id => match remover.uninstall(tool.via, &tool.name) {
+                Ok(()) if item.category.id == PACKAGE.id => match remover.uninstall(tool.via, &tool.name, tool.prefix.as_deref()) {
                     Ok(()) => Outcome::Done,
                     Err(e) => Outcome::Failed(e.to_string()),
                 },
@@ -229,7 +239,8 @@ fn check_data(others: &[Tool], tool: &Tool, item: &PlanItem, gone: &[PathBuf]) -
 fn shared_with(others: &[Tool], tool: &Tool, dir: &Path) -> Option<String> {
     others
         .iter()
-        .find(|o| (o.name != tool.name || o.via != tool.via) && o.data.iter().any(|d| d == dir))
+        // Another copy of the same package counts too: it is told apart by where it is.
+        .find(|o| (o.name != tool.name || o.via != tool.via || o.paths != tool.paths) && o.data.iter().any(|d| d == dir))
         .map(|o| format!("{} via {}", o.name, o.via.as_str()))
 }
 

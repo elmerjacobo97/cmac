@@ -47,6 +47,9 @@ pub fn tools_report(r: &ToolsReport, tools: &[&Tool]) {
 }
 
 fn note(t: &Tool) -> String {
+    if let Some(prefix) = &t.prefix {
+        return format!("in {}", display_name(prefix));
+    }
     if !t.needed_by.is_empty() {
         let more = t.needed_by.len().saturating_sub(3);
         let names = t.needed_by.iter().take(3).cloned().collect::<Vec<_>>().join(", ");

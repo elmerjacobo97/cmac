@@ -65,7 +65,7 @@ pub(super) fn remove(a: &ApplyArgs, report: &ToolsReport, chosen: &[(&Tool, Clea
     let commands: Vec<String> = chosen
         .iter()
         .filter(|(_, p)| p.items.iter().any(|i| i.category.id == PACKAGE.id))
-        .filter_map(|(t, _)| t.via.uninstall_command(&t.name))
+        .filter_map(|(t, _)| t.via.uninstall_command(&t.name, t.prefix.as_deref()))
         .map(|words| words.join(" "))
         .collect();
     let packages = MacPackages::in_home(&home);

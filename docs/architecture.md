@@ -111,7 +111,7 @@ Some caches keep file contents in one folder that sibling folders symlink into (
 
 ## Command-line tools
 
-`list_tools` asks each manager through the `PackageInspector` port (`cmac-infra-macos/src/packages/`, one parser per manager) and adds the tools of `rules/tools.rs` that have their own installer. A manager that fails is reported under `skipped`; one that is not installed is silent. Sizes come from `scan`, and a program installed inside its data folder is counted once.
+`list_tools` asks each manager through the `PackageInspector` port (`cmac-infra-macos/src/packages/`, one parser per manager) and adds the tools of `rules/tools.rs` that have their own installer. A manager that fails is reported under `skipped`; one that is not installed is silent. `npm` is also asked about other known prefixes. An own installer takes every link in `~/.local/bin` that points into it. Sizes come from `scan`, and a program installed inside its data folder is counted once.
 
 Removing: `plan_tool` refuses blocked tools (`tool_blocks`: needed by another, base runtime, running, or unknown) and plans a `tool-package` item (or `tool-files` for own installers) plus `tool-data` items. `select_items` drops data unless picked by id. `apply_tool` removes the program first through the `PackageRemover` port, which runs the exact `Via::uninstall_command`; data is kept if the program stayed, if the folder holds a program that stays, or if another install uses it. History records package removals as permanent, and `run_flow` asks to type `uninstall`.
 

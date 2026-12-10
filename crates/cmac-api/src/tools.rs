@@ -26,6 +26,8 @@ pub struct ToolDto {
     pub data_bytes: u64,
     pub requested: bool,
     pub needed_by: Vec<String>,
+    /// npm only: set for a copy outside the default folder.
+    pub prefix: Option<String>,
 }
 
 impl ToolsOutput {
@@ -47,6 +49,7 @@ impl ToolsOutput {
                     data_bytes: t.data_size,
                     requested: t.requested,
                     needed_by: t.needed_by.clone(),
+                    prefix: t.prefix.as_ref().map(|p| p.display().to_string()),
                 })
                 .collect(),
             skipped: report

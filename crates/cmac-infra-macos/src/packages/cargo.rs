@@ -26,6 +26,7 @@ fn parse(text: &str, bin: &Path) -> Vec<Package> {
             paths: Vec::new(),
             requested: true,
             needs: Vec::new(),
+            prefix: None,
         });
     }
     packages

@@ -16,6 +16,7 @@ pub struct FakeFileSystem {
     entries: HashMap<PathBuf, FsEntry>,
     children: HashMap<PathBuf, Vec<PathBuf>>,
     denied: HashSet<PathBuf>,
+    targets: HashMap<PathBuf, PathBuf>,
 }
 
 impl FakeFileSystem {
@@ -66,6 +67,12 @@ impl FakeFileSystem {
         });
     }
 
+    /// A symlink pointing at `target`.
+    pub fn link(&mut self, path: &str, target: &str) {
+        self.symlink(path, 0);
+        self.targets.insert(path.into(), target.into());
+    }
+
     /// A file with a known modification time.
     pub fn file_modified(&mut self, path: &str, disk_size: u64, modified: SystemTime) {
         self.file(path, disk_size);
@@ -100,6 +107,10 @@ impl FakeFileSystem {
 }
 
 impl FileSystem for FakeFileSystem {
+    fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        self.targets.get(path).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
+    }
+
     fn stat(&self, path: &Path) -> io::Result<FsEntry> {
         self.entries
             .get(path)
@@ -349,11 +360,12 @@ impl FakePackageRemover {
 }
 
 impl PackageRemover for FakePackageRemover {
-    fn uninstall(&self, via: Via, name: &str) -> io::Result<()> {
+    fn uninstall(&self, via: Via, name: &str, prefix: Option<&Path>) -> io::Result<()> {
         if self.failing.lock().unwrap().contains(name) {
             return Err(io::Error::other("simulated failure"));
         }
-        self.removed.lock().unwrap().push(format!("{} {name}", via.as_str()));
+        let at = prefix.map(|p| format!(" in {}", p.display())).unwrap_or_default();
+        self.removed.lock().unwrap().push(format!("{} {name}{at}", via.as_str()));
         Ok(())
     }
 }

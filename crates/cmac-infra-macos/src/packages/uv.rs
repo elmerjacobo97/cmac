@@ -19,6 +19,7 @@ fn parse(text: &str) -> Vec<Package> {
                 paths: vec![path.strip_suffix(')')?.into()],
                 requested: true,
                 needs: Vec::new(),
+                prefix: None,
             })
         })
         .collect()

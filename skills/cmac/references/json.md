@@ -60,6 +60,7 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 | `tools[].data_paths`, `data_bytes` | Known config, history and cache folders. They may hold sessions and credentials |
 | `tools[].requested` | false if installed only as a dependency (listed with `--all`) |
 | `tools[].needed_by` | Installed Homebrew formulae that depend on it |
+| `tools[].prefix` | npm only: a copy outside the default folder (the same package may be listed twice) |
 | `skipped[]` | Package managers that could not be asked |
 
 `tools <name> --json` uses the shape of the other removing commands (`mode`, `items[]`, `skipped[]`, `results[]`) with `command: "tools"`. Item categories are `tool-package` (removed by its manager, not recoverable), `tool-files` and `tool-data`. `uninstall_commands[]` lists the commands that manager will run, or ran.

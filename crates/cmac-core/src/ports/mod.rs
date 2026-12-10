@@ -38,6 +38,8 @@ pub struct DirListing {
 pub trait FileSystem: Send + Sync {
     fn stat(&self, path: &Path) -> io::Result<FsEntry>;
     fn read_dir(&self, path: &Path) -> io::Result<DirListing>;
+    /// Where a symlink points, as written (it may be relative).
+    fn read_link(&self, path: &Path) -> io::Result<PathBuf>;
 }
 
 /// The only way cmac removes anything. Implemented in infrastructure and reachable
@@ -135,6 +137,8 @@ pub struct Package {
     pub requested: bool,
     /// Names of the packages it depends on.
     pub needs: Vec<String>,
+    /// npm only: the folder it was installed under, when not the default one.
+    pub prefix: Option<PathBuf>,
 }
 
 /// Asks package managers what they installed. Read-only.
@@ -146,7 +150,7 @@ pub trait PackageInspector: Send + Sync {
 /// The one other way cmac removes something: asking a package manager to. It does not
 /// go through the Trash. Reachable only from `app::apply_tool`.
 pub trait PackageRemover {
-    fn uninstall(&self, via: Via, name: &str) -> io::Result<()>;
+    fn uninstall(&self, via: Via, name: &str, prefix: Option<&Path>) -> io::Result<()>;
 }
 
 /// Progress receiver; each frontend renders it its own way.

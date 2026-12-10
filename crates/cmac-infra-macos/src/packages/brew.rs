@@ -24,6 +24,7 @@ fn parse(info: &str, cellar: &Path) -> io::Result<Vec<Package>> {
                 paths: vec![cellar.join(name)],
                 requested: installed.iter().any(|i| i["installed_on_request"].as_bool() == Some(true)),
                 needs: f["dependencies"].as_array().into_iter().flatten().filter_map(|d| d.as_str()).map(short).collect(),
+                prefix: None,
             })
         })
         .collect())
