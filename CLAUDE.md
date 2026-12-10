@@ -28,7 +28,7 @@ Try changes against the real disk with dry runs only (no `--apply`). If you have
   - `testing.rs`: fakes for every port. Use-case tests use them and never touch the real disk.
 - `cmac-infra-macos`: the real adapters (std::fs with `st_blocks*512` sizes, Trash, `plist` crate, `ps`, `lsof`, `mdls`, `launchctl`, BLAKE3). Its tests do touch a real temp disk.
 - `cmac-api`: serde DTOs plus `SCHEMA_VERSION`. This is the single JSON contract shared by the CLI `--json`, the agent skill, and future MCP and GUI frontends. Changing a DTO shape means updating `skills/cmac/references/json.md`.
-- `cmac-cli`: clap definitions (`cli.rs`), wiring and command handlers (`main.rs`), terminal output (`render.rs`), confirmation (`confirm.rs`), and the embedded skill (`skill.rs`).
+- `cmac-cli`: clap definitions (`cli.rs`), wiring and command handlers (`main.rs`), terminal output (`render.rs`), confirmation (`confirm.rs`), the full-screen `-i` picker (`picker.rs`), and the embedded skill (`skill.rs`).
 
 A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api and calls `cmac_core::app::*`.
 

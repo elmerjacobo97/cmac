@@ -14,7 +14,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 1. **Never remove anything without explicit approval** of the specific items (or of a clearly described batch of `safe` items). "Clean my Mac" is a request to look and propose, not approval to delete.
 2. **Only remove through cmac** (`--apply`). Never `rm`, `mv`, `find -delete` or similar on the user's files.
 3. **Never use `--permanent`** unless the user explicitly asks for permanent deletion. Never empty the Trash for them unless asked (`cmac clean -c trash --apply --permanent`).
-4. **Always pass `--json`** and read the output; never parse the human tables.
+4. **Always pass `--json`** and read the output; never parse the human tables. Never run `-i`: it is a full-screen picker for people (you may suggest `cmac uninstall -i` to a user who wants to choose by hand).
 5. **`review` items need item-by-item approval**: Downloads, `~/.cache`, name-matched app leftovers, orphans, duplicates, large files. `safe` items (caches, logs, build output) may be proposed as one batch.
 6. If an uninstall plan says `"running": true`, ask the user to quit the app first; cmac refuses anyway.
 7. Do not work around a refusal (unknown id, protected path, app running, item in use). `clean` lists items that are in use under `skipped` (for example `"in use: Raycast has async.log open"`); tell the user which app to quit if they want that space back. Explain it to the user.

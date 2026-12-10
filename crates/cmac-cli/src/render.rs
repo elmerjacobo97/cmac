@@ -257,7 +257,7 @@ pub fn print_issues(issues: &[ScanIssue]) {
     }
 }
 
-fn display_name(path: &Path) -> String {
+pub fn display_name(path: &Path) -> String {
     path.to_string_lossy().replace(&std::env::var("HOME").unwrap_or_default(), "~")
 }
 
@@ -357,7 +357,7 @@ pub fn clean_report(r: &CleanReport) {
 }
 
 /// "today", "3 days ago", "5 months ago"; "unknown" when there is no date.
-fn ago(t: Option<SystemTime>, now: SystemTime) -> String {
+pub fn ago(t: Option<SystemTime>, now: SystemTime) -> String {
     let Some(t) = t else { return "unknown".into() };
     let days = now.duration_since(t).map(|d| d.as_secs() / 86_400).unwrap_or(0);
     match days {
@@ -420,7 +420,7 @@ pub fn apps_report(r: &AppsReport, apps: &[&App], now: SystemTime) {
 
 pub fn app_header(app: &App, running: bool) {
     let version = app.version.as_deref().map(|v| format!(" · version {v}")).unwrap_or_default();
-    println!("\n {}{version} ·{} · {}", app.name, app.bundle_id, display_name(&app.path));
+    println!("\n {}{version} · {} · {}", app.name, app.bundle_id, display_name(&app.path));
     if running {
         let mut t = table();
         t.add_row(vec![Cell::new(format!("⚠ {} is running. Quit it before applying.", app.name))

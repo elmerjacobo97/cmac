@@ -100,3 +100,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 
 ## Free space
 - `volumes_of` (infra, `df -kP`) measures the volumes holding the plan's items before and after apply; the CLI prints it and `--json` adds `volumes`. No port: core has no logic that depends on it.
+
+## Interactive picker
+- `cmac-cli/src/picker.rs` (ratatui) only returns which rows were ticked. `uninstall -i` narrows the `UninstallPlan`s to them and goes through the same confirmation and `apply_uninstall` as `--apply`.
+- `uninstall_blocks` (core) tells a frontend up front which apps cannot be uninstalled; plan and apply still enforce it.

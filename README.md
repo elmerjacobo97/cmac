@@ -65,6 +65,7 @@ cmac clean                          # Plan cleaning every safe category (changes
 cmac clean --apply                  # ...and move it to the Trash, after confirming
 cmac apps                           # Installed apps by size, with their data and last use
 cmac uninstall slack                # The app plus every file it left in ~/Library
+cmac uninstall -i                   # Pick apps and files on screen
 cmac uninstall --orphans            # Data of apps you already deleted
 cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
 cmac large ~ --min-size 1GB         # The biggest files
@@ -186,6 +187,7 @@ $ cmac uninstall raycast
 - The app must be closed; Apple apps are refused.
 - The `.app` goes first. If it cannot be moved (for example it belongs to another user), its data is kept so the app keeps working.
 - System-wide files (`/Library/LaunchDaemons`, privileged helpers) are listed but never removed: they need admin rights.
+- `cmac uninstall -i` opens a full-screen list: tick apps with space, then review the exact files of the ones you picked (`safe` ones come ticked, `review` ones do not), and confirm once. Apps that are running, from Apple or on your ignore list are shown but cannot be ticked. `/` searches, `s` sorts, `o` reverses, `q` leaves without changing anything. `cmac uninstall <app> -i` goes straight to that app's files.
 - `cmac uninstall --orphans` lists data named after apps that are no longer installed. Command-line tools and apps installed elsewhere can look orphaned, so these are `review` items and `--apply` needs `--ids`.
 
 ### Installers

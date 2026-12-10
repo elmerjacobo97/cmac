@@ -1,5 +1,6 @@
 mod cli;
 mod confirm;
+mod picker;
 mod render;
 mod skill;
 
@@ -9,9 +10,9 @@ use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs,
 use cmac_api::{AppsOutput, CleanOutput, VolumeDto, HistoryOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
-    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList, apply_installers, plan_installers,
+    apply_uninstall, uninstall_blocks, IGNORED_REASON, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList, apply_installers, plan_installers,
 };
-use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
+use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Risk, Size, UninstallPlan};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
 use cmac_core::rules::files::INSTALLER_DIRS;
@@ -21,7 +22,13 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let command = Cli::parse().command;
+    if command.apply_args().is_some_and(|a| a.interactive)
+        && !matches!(&command, Command::Uninstall(u) if !u.orphans)
+    {
+        bail!("-i is only available for `cmac uninstall` for now");
+    }
+    match command {
         Command::Scan(args) => {
             let root = std::fs::canonicalize(&args.path)
                 .with_context(|| format!("invalid path: {}", args.path.display()))?;
@@ -186,6 +193,9 @@ fn run_apps(args: AppsArgs) -> Result<()> {
 }
 
 fn run_uninstall(args: UninstallArgs) -> Result<()> {
+    if args.run.interactive {
+        return pick_uninstall(args);
+    }
     let home = home()?;
     let a = &args.run;
     let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
@@ -217,13 +227,7 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
         return Ok(());
     }
 
-    let query = args.app.as_deref().unwrap_or_default();
-    // Paths are resolved so `./Foo.app` or a trailing slash still match the installed bundle.
-    let query = if query.contains('/') {
-        std::fs::canonicalize(query).with_context(|| format!("invalid path: {query}"))?.to_string_lossy().into_owned()
-    } else {
-        query.to_string()
-    };
+    let query = app_query(args.app.as_deref().unwrap_or_default())?;
     let ignore = ignore_list(&home)?;
     let mut up = with_progress(a.json, |p| plan_uninstall(&StdFileSystem, &MacAppInspector, &home, &query, ids, p))?;
     ignore.filter_uninstall(&mut up);
@@ -246,9 +250,168 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
     )?;
     if let Some(r) = report
         && !a.json
-        && r.outcomes.iter().any(|o| o.outcome == Outcome::Done && o.item.category.id == "app-launch-agents")
     {
+        launch_agents_note(&r);
+    }
+    Ok(())
+}
+
+/// Paths are resolved so `./Foo.app` or a trailing slash still match the installed bundle.
+fn app_query(query: &str) -> Result<String> {
+    if !query.contains('/') {
+        return Ok(query.to_string());
+    }
+    let path = std::fs::canonicalize(query).with_context(|| format!("invalid path: {query}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn launch_agents_note(r: &CleanReport) {
+    if r.outcomes.iter().any(|o| o.outcome == Outcome::Done && o.item.category.id == "app-launch-agents") {
         println!(" Removed launch agents stay loaded until you log out (or `launchctl bootout gui/$UID <plist>`).");
+    }
+}
+
+/// `uninstall -i`: pick apps (unless one was named), then the files to remove, then
+/// confirm once. The screens only narrow the plans; `apply_uninstall` checks as always.
+fn pick_uninstall(args: UninstallArgs) -> Result<()> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        bail!("-i needs a terminal");
+    }
+    let home = home()?;
+    let ignore = ignore_list(&home)?;
+    let named = args.app.as_deref().map(app_query).transpose()?;
+    let cancelled = || println!(" Cancelled. Nothing was changed.");
+
+    let mut apps = Vec::new();
+    let mut app_list = None;
+    if named.is_none() {
+        let report = with_progress(false, |p| list_apps(&StdFileSystem, &MacAppInspector, &home, p));
+        apps = report.apps;
+        if apps.is_empty() {
+            println!(" No apps to show.");
+            return Ok(());
+        }
+        let now = SystemTime::now();
+        let rows = apps
+            .iter()
+            .zip(uninstall_blocks(&MacAppInspector, &apps))
+            .map(|(a, block)| picker::Row {
+                label: a.name.clone(),
+                size: a.size + a.leftover_size,
+                date: a.last_active,
+                note: render::ago(a.last_active, now),
+                detail: format!(
+                    "{}{} · app {} + data {}",
+                    render::display_name(&a.path),
+                    a.version.as_deref().map(|v| format!(" · version {v}")).unwrap_or_default(),
+                    Size(a.size),
+                    Size(a.leftover_size)
+                ),
+                locked: ignore.protects(&a.path).then_some(IGNORED_REASON).or(block).map(str::to_string),
+                safe: false,
+                selected: false,
+            })
+            .collect();
+        app_list = Some(picker::Picker::new("Select apps to remove", rows));
+    }
+
+    let (ups, plan) = loop {
+        let queries: Vec<String> = match app_list.as_mut() {
+            None => named.clone().into_iter().collect(),
+            Some(list) => match list.run()? {
+                picker::Exit::Accept(chosen) => {
+                    chosen.iter().map(|&i| apps[i].path.to_string_lossy().into_owned()).collect()
+                }
+                picker::Exit::Back | picker::Exit::Quit => {
+                    cancelled();
+                    return Ok(());
+                }
+            },
+        };
+
+        let mut ups: Vec<UninstallPlan> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for query in &queries {
+            let mut up = with_progress(false, |p| plan_uninstall(&StdFileSystem, &MacAppInspector, &home, query, None, p))?;
+            ignore.filter_uninstall(&mut up);
+            if up.running {
+                bail!("{} is running; quit it first, then run the command again", up.app.name);
+            }
+            // Two chosen apps must not list the same path twice.
+            up.plan.items.retain(|i| seen.insert(i.path.clone()));
+            ups.push(up);
+        }
+
+        let items: Vec<(usize, &cmac_core::domain::PlanItem)> =
+            ups.iter().enumerate().flat_map(|(n, u)| u.plan.items.iter().map(move |i| (n, i))).collect();
+        if items.is_empty() {
+            for up in &ups {
+                render::clean_plan(&up.plan, true);
+            }
+            return Ok(());
+        }
+        let rows = items
+            .iter()
+            .map(|(n, i)| picker::Row {
+                label: render::display_name(&i.path),
+                size: i.size,
+                date: None,
+                note: i.category.risk.as_str().to_string(),
+                detail: format!("{} · {} · {}", ups[*n].app.name, i.category.name, i.category.hint),
+                locked: None,
+                safe: i.category.risk == Risk::Safe,
+                selected: i.category.risk == Risk::Safe,
+            })
+            .collect();
+        let mut files = picker::Picker::new("Select files to remove", rows).paths().with_back(app_list.is_some());
+        match files.run()? {
+            picker::Exit::Accept(chosen) => {
+                let ids: std::collections::HashSet<String> = chosen.iter().map(|&i| items[i].1.id.clone()).collect();
+                for up in &mut ups {
+                    up.plan.items.retain(|i| ids.contains(&i.id));
+                }
+                ups.retain(|u| !u.plan.items.is_empty());
+                let plan = CleanPlan {
+                    items: ups.iter().flat_map(|u| u.plan.items.clone()).collect(),
+                    skipped: ups.iter().flat_map(|u| u.plan.skipped.clone()).collect(),
+                };
+                break (ups, plan);
+            }
+            picker::Exit::Back if app_list.is_some() => continue,
+            picker::Exit::Back | picker::Exit::Quit => {
+                cancelled();
+                return Ok(());
+            }
+        }
+    };
+
+    // The choice was made on screen: apply it, after showing all of it and asking once.
+    let a = ApplyArgs { apply: true, verbose: true, ..args.run.clone() };
+    let report = run_flow(
+        "uninstall",
+        &a,
+        &plan,
+        &|verbose| {
+            for up in &ups {
+                render::app_header(&up.app, false);
+            }
+            render::clean_plan(&plan, verbose);
+        },
+        &|report| match report {
+            None => CleanOutput::dry_run(&plan),
+            Some(r) => CleanOutput::applied(&plan, r),
+        },
+        &|d| {
+            let trasher = Guarded::new(MacTrasher::new(), &ignore);
+            let outcomes = ups
+                .iter()
+                .flat_map(|up| apply_uninstall(&StdFileSystem, &MacAppInspector, &trasher, &home, up, d).outcomes)
+                .collect();
+            CleanReport { disposal: d, outcomes }
+        },
+    )?;
+    if let Some(r) = report {
+        launch_agents_note(&r);
     }
     Ok(())
 }

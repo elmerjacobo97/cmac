@@ -349,6 +349,28 @@ fn is_running(inspector: &dyn AppInspector, bundle: &Path) -> Result<bool, Strin
     inspector.running_executables().map(|exes| exes.iter().any(|e| e.starts_with(bundle))).map_err(|e| e.to_string())
 }
 
+/// Why each app cannot be uninstalled right now (`None`: it can), so a frontend can say
+/// so up front. `plan_uninstall` and `apply_uninstall` enforce the same rules themselves.
+pub fn uninstall_blocks(inspector: &dyn AppInspector, apps: &[App]) -> Vec<Option<&'static str>> {
+    let running = inspector.running_executables();
+    apps.iter()
+        .map(|a| {
+            let id = a.bundle_id.to_lowercase();
+            if is_apple(&id) {
+                return Some("Apple app");
+            }
+            if !valid_id(&id) {
+                return Some("unusual bundle id");
+            }
+            match &running {
+                Ok(exes) if exes.iter().any(|e| e.starts_with(&a.path)) => Some("running"),
+                Ok(_) => None,
+                Err(_) => Some("cannot check if running"),
+            }
+        })
+        .collect()
+}
+
 pub fn plan_uninstall(
     fs: &dyn FileSystem,
     inspector: &dyn AppInspector,
@@ -667,6 +689,20 @@ mod tests {
 
     fn names(plan: &CleanPlan) -> Vec<String> {
         plan.items.iter().map(|i| i.path.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    // ---------------- blocks
+
+    #[test]
+    fn blocks_say_which_apps_cannot_be_uninstalled() {
+        let (fs, ins) = setup();
+        ins.run("/Applications/Raycast.app/Contents/MacOS/Raycast");
+        let report = list_apps(&fs, &ins, home(), &NoProgress);
+        let blocks = uninstall_blocks(&ins, &report.apps);
+        let of = |name: &str| blocks[report.apps.iter().position(|a| a.name == name).unwrap()];
+        assert_eq!(of("Notion"), None);
+        assert_eq!(of("Raycast"), Some("running"));
+        assert_eq!(of("Safari"), Some("Apple app"));
     }
 
     // ---------------- matching

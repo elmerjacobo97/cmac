@@ -15,7 +15,7 @@ mod scan;
 mod stats;
 mod walk;
 
-pub use apps::{UninstallError, apply_orphans, apply_uninstall, list_apps, plan_orphans, plan_uninstall};
+pub use apps::{UninstallError, apply_orphans, apply_uninstall, list_apps, plan_orphans, plan_uninstall, uninstall_blocks};
 pub use agents::{apply_agents, list_agents};
 pub use dupes::{apply_dupes, plan_dupes};
 pub use large::{LargeOptions, apply_large, plan_large};

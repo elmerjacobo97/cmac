@@ -1,4 +1,4 @@
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use cmac_core::domain::Size;
 use std::path::PathBuf;
 
@@ -120,7 +120,8 @@ pub struct CleanArgs {
 }
 
 /// Flags shared by every command that can remove things.
-#[derive(Args)]
+#[derive(Args, Clone)]
+#[command(group(ArgGroup::new("removing").args(["apply", "interactive"]).multiple(true)))]
 pub struct ApplyArgs {
     /// Only these items, by id from a previous dry run (comma separated or repeated)
     #[arg(long, value_name = "ID", value_delimiter = ',')]
@@ -128,8 +129,11 @@ pub struct ApplyArgs {
     /// Actually remove the items. Without it, nothing is touched (dry run)
     #[arg(long)]
     pub apply: bool,
+    /// Pick what to remove on screen, then confirm (only `uninstall` for now)
+    #[arg(short, long, conflicts_with_all = ["ids", "json", "yes"])]
+    pub interactive: bool,
     /// Delete for good instead of moving to the Trash (cannot be undone)
-    #[arg(long, requires = "apply")]
+    #[arg(long, requires = "removing")]
     pub permanent: bool,
     /// Do not ask for confirmation (required when not running in a terminal)
     #[arg(short, long)]
@@ -165,8 +169,8 @@ pub struct AppsArgs {
 
 #[derive(Args)]
 pub struct UninstallArgs {
-    /// App name, bundle id, or path to the .app
-    #[arg(required_unless_present = "orphans", conflicts_with = "orphans")]
+    /// App name, bundle id, or path to the .app. With -i it can be left out to pick from a list
+    #[arg(required_unless_present_any = ["orphans", "interactive"], conflicts_with = "orphans")]
     pub app: Option<String>,
     /// Instead of an app: data left by apps that are no longer installed (--apply needs --ids)
     #[arg(long)]
@@ -218,4 +222,45 @@ pub struct LargeArgs {
 pub struct AgentsArgs {
     #[command(flatten)]
     pub run: ApplyArgs,
+}
+
+impl Command {
+    /// The removal flags, for the commands that have them.
+    pub fn apply_args(&self) -> Option<&ApplyArgs> {
+        match self {
+            Command::Clean(a) => Some(&a.run),
+            Command::Uninstall(a) => Some(&a.run),
+            Command::Installer(a) => Some(&a.run),
+            Command::Dupes(a) => Some(&a.run),
+            Command::Large(a) => Some(&a.run),
+            Command::Agents(a) => Some(&a.run),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    fn parses(args: &str) -> bool {
+        Cli::try_parse_from(args.split(' ')).is_ok()
+    }
+
+    #[test]
+    fn definitions_are_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn interactive_picks_instead_of_ids_json_or_yes() {
+        assert!(parses("cmac uninstall -i"));
+        assert!(parses("cmac uninstall slack -i --permanent"));
+        assert!(!parses("cmac uninstall -i --json"));
+        assert!(!parses("cmac uninstall -i --yes"));
+        assert!(!parses("cmac uninstall slack -i --ids c-1"));
+        assert!(!parses("cmac uninstall"));
+        assert!(!parses("cmac uninstall slack --permanent"));
+    }
 }
