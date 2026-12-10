@@ -1,10 +1,11 @@
 mod cli;
 mod confirm;
 mod render;
+mod skill;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use cli::{AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs};
+use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs};
 use cmac_api::{AppsOutput, CleanOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
@@ -76,6 +77,7 @@ fn main() -> Result<()> {
         Command::Dupes(args) => run_dupes(args)?,
         Command::Large(args) => run_large(args)?,
         Command::Agents(args) => run_agents(args)?,
+        Command::Skill { action } => run_skill(action)?,
     }
     Ok(())
 }
@@ -310,6 +312,27 @@ fn run_agents(args: AgentsArgs) -> Result<()> {
     )?;
     if r.is_some() && !a.json {
         println!(" Removed agents that are still loaded stay loaded until you log out.");
+    }
+    Ok(())
+}
+
+fn run_skill(action: SkillAction) -> Result<()> {
+    match action {
+        SkillAction::Print => print!("{}", skill::SKILL_MD),
+        SkillAction::Install { dir, force } => {
+            let dir = match dir {
+                Some(d) => d,
+                None => home()?.join(".claude/skills"),
+            };
+            for w in skill::install(&dir, force)? {
+                match w {
+                    skill::Written::Created(p) => println!(" created   {}", p.display()),
+                    skill::Written::Updated(p) => println!(" updated   {}", p.display()),
+                    skill::Written::Unchanged(p) => println!(" unchanged {}", p.display()),
+                }
+            }
+            println!(" Skill installed. Ask your agent something like \"free up space on my Mac\".");
+        }
     }
     Ok(())
 }

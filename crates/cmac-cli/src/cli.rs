@@ -27,6 +27,26 @@ pub enum Command {
     Large(LargeArgs),
     /// List background launch agents/daemons and remove broken ones (dry run unless --apply)
     Agents(AgentsArgs),
+    /// Install or print the AI agent skill that teaches an agent to use cmac safely
+    Skill {
+        #[command(subcommand)]
+        action: SkillAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SkillAction {
+    /// Write the skill to <DIR>/cmac (default: ~/.claude/skills/cmac)
+    Install {
+        /// Skills folder of your agent (e.g. ~/.claude/skills, ~/.codex/skills)
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Replace existing files that differ (local edits are lost)
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print SKILL.md to stdout
+    Print,
 }
 
 #[derive(Args)]

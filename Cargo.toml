@@ -6,6 +6,15 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+authors = ["Elmer Jacobo"]
+description = "Analyze and clean up disk space on your Mac from the terminal"
+repository = "https://github.com/elmerjacobo97/cmac"
+homepage = "https://github.com/elmerjacobo97/cmac"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

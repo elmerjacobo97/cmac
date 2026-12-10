@@ -1,298 +1,274 @@
-# cmac
+<div align="center">
+  <h1>cmac</h1>
+  <p><b>See what is eating your Mac's disk, clean it safely, and uninstall apps with every file they leave behind. A fast, free, open-source CLI written in Rust.</b></p>
+  <a href="https://github.com/elmerjacobo97/cmac/stargazers"><img src="https://img.shields.io/github/stars/elmerjacobo97/cmac?style=flat-square" alt="Stars"></a>
+  <a href="https://github.com/elmerjacobo97/cmac/releases"><img src="https://img.shields.io/github/v/release/elmerjacobo97/cmac?label=version&style=flat-square" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="License"></a>
+  <a href="https://github.com/elmerjacobo97/cmac/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elmerjacobo97/cmac/ci.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey?style=flat-square&logo=apple" alt="macOS">
+</div>
 
-A command-line tool written in Rust to find out what is eating your Mac's disk space, clean it up safely and uninstall apps together with the files they leave behind. No GUI, no web interface: just a fast CLI with human-readable tables and a stable JSON output that scripts and AI agents can consume.
+<br>
 
-> **Status:** early development. `scan`, `stats` and `apps` are read-only. `clean`, `uninstall`, `dupes`, `large` and `agents` can change your disk, and they do nothing unless you pass `--apply`.
+> 💡 Nothing is ever removed without `--apply`, and removed items go to the Trash. Every command also speaks `--json`, and cmac ships an **AI agent skill** so your agent can find what to clean and ask you before touching anything.
 
 ## Features
 
-| Phase | Feature | Status |
-|-------|---------|--------|
-| 1 | `cmac scan`: disk usage analyzer (what takes the most space) | Done |
-| 2 | `cmac stats`: reclaimable space by known category, with risk levels | Done |
-| 3 | `cmac clean`: plan, then apply (moves to Trash, dry-run by default) | Done |
-| 4 | `cmac apps` / `cmac uninstall`: app uninstaller that finds leftovers in `~/Library` | Done |
-| 5 | `cmac dupes`, `cmac large`, `cmac agents`: duplicates, large/old files, launch agents | Done |
-| 6 | Agent skill (`SKILL.md`) so an AI agent can decide what to clean, with your approval | Planned |
-| 7 | MCP server and a visual frontend | Planned |
+- **Disk analyzer**: what takes the most space in any folder, sized like `du` (real blocks on disk, hardlinks counted once)
+- **Reclaimable space by category**: caches, logs, Xcode, Homebrew, npm, Cargo, Gradle, `node_modules`, `target/`… each with a risk level and advice
+- **Safe cleaning**: plan first, then apply exactly what you approved; dry run and Trash by default
+- **App uninstaller**: removes the `.app` plus its files in `~/Library` (caches, preferences, containers, group containers, saved state, cookies, launch agents…), and finds data left by apps you already deleted
+- **Duplicate finder**: identical files by size and BLAKE3 hash; one copy is always kept and re-verified before the others go
+- **Large and old files**: the biggest files in the folders you choose, optionally untouched for months
+- **Background jobs**: every launch agent and daemon, who installed it, whether it is loaded, and which ones are broken
+- **Agent-ready**: stable JSON output and a skill (`cmac skill install`) that teaches an AI agent the safe workflow
 
-## Requirements
+## Quick Start
 
-- macOS
-- Rust 1.85+ (edition 2024). Developed with Rust 1.96.
-- **Full Disk Access** for your terminal app, otherwise protected folders in `~/Library` cannot be read and sizes will be underreported. Grant it in *System Settings > Privacy & Security > Full Disk Access*, then restart the terminal. `cmac` tells you when it hits permission errors.
+**Install with Homebrew**
 
-## Install
-
-```sh
-git clone <repo-url> clean-my-mac
-cd clean-my-mac
-cargo build --release
-# binary: target/release/cmac
+```bash
+brew install elmerjacobo97/tap/cmac
 ```
 
-Optionally install it on your `PATH`:
+**Or with the install script**
 
-```sh
-cargo install --path crates/cmac-cli
+```bash
+curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash
 ```
 
-## Usage
+<details>
+<summary><strong>Other install options</strong></summary>
 
-### `cmac scan`: what takes up space
+```bash
+# A specific version, a custom folder, and the agent skill in one go
+curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash -s -- --version v0.1.0 --prefix "$HOME/.local/bin" --with-skill
 
-```sh
-cmac scan [PATH] [OPTIONS]
+# With Cargo (Rust 1.85+)
+cargo install --git https://github.com/elmerjacobo97/cmac cmac-cli
+
+# From source
+git clone https://github.com/elmerjacobo97/cmac && cd cmac
+cargo build --release   # binary at target/release/cmac
 ```
 
-| Option | Description |
-|--------|-------------|
-| `PATH` | Folder to analyze (default: `.`) |
-| `-d, --depth <N>` | Levels of the tree to show (default: 2). Sizes are always fully accumulated, even below the shown depth |
-| `-t, --top <N>` | How many of the largest files to list (default: 10, `0` to hide) |
-| `-a, --all` | Also show empty (0 B) entries |
-| `-x, --one-file-system` | Do not cross into other volumes (like `du -x`) |
-| `--json` | JSON output |
+The script downloads a prebuilt binary for your Mac (Apple Silicon or Intel), checks its SHA-256 checksum, and installs it to `/usr/local/bin` if writable, otherwise `~/.local/bin`. It never runs `sudo` by itself.
 
-```sh
-cmac scan ~/Library --depth 1
-cmac scan ~ --top 20
-cmac scan / -x --depth 1
+</details>
+
+**Run**
+
+```bash
+cmac stats                          # Reclaimable space by category and risk
+cmac scan ~ --depth 1               # What takes up space in a folder
+cmac clean                          # Plan cleaning every safe category (changes nothing)
+cmac clean --apply                  # ...and move it to the Trash, after confirming
+cmac apps                           # Installed apps by size, with their data and last use
+cmac uninstall slack                # The app plus every file it left in ~/Library
+cmac uninstall --orphans            # Data of apps you already deleted
+cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
+cmac large ~ --min-size 1GB         # The biggest files
+cmac agents                         # Background launch agents, broken ones flagged
+cmac skill install                  # Teach your AI agent to use cmac safely
 ```
 
-Sizes are the **real size on disk** (allocated blocks), the same number `du` reports, shown in base 1000 like Finder. Hardlinks are counted once and symlinks are never followed.
+Every command takes `--json`. Removing commands are dry runs until you add `--apply`; pick items with `--ids` from the dry run.
 
-### `cmac stats`: reclaimable space by category
+> **Full Disk Access.** Give your terminal Full Disk Access (System Settings › Privacy & Security › Full Disk Access) so cmac can read all of `~/Library`. Without it, sizes are underreported and cmac tells you so.
 
-```sh
-cmac stats [OPTIONS]
-```
+## Safety
 
-| Option | Description |
-|--------|-------------|
-| `--projects <DIR>` | Also search this folder for project artifacts (repeatable) |
-| `--min-size <SIZE>` | Hide categories smaller than this, e.g. `100MB`, `1.5GB` |
-| `-v, --verbose` | List every path inside each category |
-| `--json` | JSON output |
+- **Dry run by default.** `clean`, `uninstall`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
+- **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`.
+- **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
+- **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
+- **Symlinks are never followed.** A link is removed as a link; its target is never touched (tested).
+- **Things cmac will not do**: Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, system files, Apple apps. It points you to the right tool instead.
+- **Your files need your pick.** Large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
+- **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
+- All removal goes through one small adapter; the rest of the code cannot delete anything.
 
-```sh
-cmac stats
-cmac stats --projects ~/Projects --min-size 500MB
-cmac stats --json
-```
+## Features in Detail
 
-Example output (in a terminal it is colored: red/yellow/green by size, green/yellow by risk):
+The examples below are shortened. Sizes and items depend on your Mac.
 
-```
-╭──────────┬────────────────┬──────────┬───────────────────────────┬────────────────╮
-│     SIZE ┆ USAGE          ┆ RISK     ┆ CATEGORY                  ┆ ID             │
-╞══════════╪════════════════╪══════════╪═══════════════════════════╪════════════════╡
-│  13.3 GB ┆ ██████████████ ┆ ● review ┆ ~/.cache                  ┆ dot-cache      │
-│   6.5 GB ┆ ███████░░░░░░░ ┆ ● safe   ┆ App caches                ┆ user-caches    │
-│   1.8 GB ┆ ██░░░░░░░░░░░░ ┆ ● review ┆ Downloads                 ┆ downloads      │
-│          ┆                ┆          ┆ 6.0 MB older than 30 days ┆                │
-╰──────────┴────────────────┴──────────┴───────────────────────────┴────────────────╯
+### Stats
 
+`cmac stats` measures every known category and tells you how safe it is to remove. Add `--projects ~/Code` to include `node_modules`, Rust `target/`, `.next`, `.gradle` and Python virtualenvs.
+
+```text
+$ cmac stats
+╭──────────┬────────────────┬──────────┬────────────────────┬────────────────╮
+│     SIZE ┆ USAGE          ┆ RISK     ┆ CATEGORY           ┆ ID             │
+╞══════════╪════════════════╪══════════╪════════════════════╪════════════════╡
+│  12.4 GB ┆ ██████████████ ┆ ● review ┆ ~/.cache           ┆ dot-cache      │
+│   6.4 GB ┆ ███████░░░░░░░ ┆ ● safe   ┆ Gradle cache       ┆ gradle-cache   │
+│   3.5 GB ┆ ████░░░░░░░░░░ ┆ ● safe   ┆ App caches         ┆ user-caches    │
+│ 412.6 MB ┆ █░░░░░░░░░░░░░ ┆ ● safe   ┆ Cargo cache        ┆ cargo-cache    │
+│  42.3 MB ┆ █░░░░░░░░░░░░░ ┆ ● safe   ┆ Homebrew downloads ┆ homebrew-cache │
+╰──────────┴────────────────┴──────────┴────────────────────┴────────────────╯
 ╭───────────────────┬─────────╮
-│ ● Safe to clean   ┆ 15.9 GB │
-│ ● Needs review    ┆ 20.3 GB │
-│ Total reclaimable ┆ 36.2 GB │
+│ ● Safe to clean   ┆ 10.4 GB │
+│ ● Needs review    ┆ 18.5 GB │
+│ Total reclaimable ┆ 28.8 GB │
 ╰───────────────────┴─────────╯
 ```
 
-Colors are disabled automatically when the output is piped or when `NO_COLOR` is set.
+`safe` regenerates on its own (caches, logs, build output). `review` may hold files you care about (Downloads, model downloads in `~/.cache`, the pnpm store).
 
-#### Risk levels
+### Clean
 
-| Level | Meaning |
-|-------|---------|
-| `safe` | Regenerable data (caches, build output). Removing it only costs a slower next run. |
-| `review` | May contain things you care about (Downloads, simulators, backups, Docker). A human decides. |
-| `dangerous` | Never selected automatically. No category uses it yet. |
+`cmac clean` plans removing every `safe` category; name `review` categories with `-c`. Each item is a child of a category folder (one app's cache, one project's `node_modules`), never the folder itself.
 
-#### Known categories
+```text
+$ cmac clean
+╭──────────┬───────┬────────┬──────────────╮
+│     SIZE ┆ ITEMS ┆ RISK   ┆ CATEGORY     │
+╞══════════╪═══════╪════════╪══════════════╡
+│   6.4 GB ┆     6 ┆ ● safe ┆ Gradle cache │
+│   3.5 GB ┆   104 ┆ ● safe ┆ App caches   │
+│ 412.6 MB ┆     4 ┆ ● safe ┆ Cargo cache  │
+╰──────────┴───────┴────────┴──────────────╯
+╭──────────┬──────────────┬──────────────────────────────────╮
+│     SIZE ┆ ID           ┆ ITEM                             │
+╞══════════╪══════════════╪══════════════════════════════════╡
+│   4.2 GB ┆ c-b851ce68ff ┆ ~/.gradle/caches/modules-2       │
+│ 910.3 MB ┆ c-74c3ae4e56 ┆ ~/Library/Caches/com.spotify.cli │
+╰──────────┴──────────────┴──────────────────────────────────╯
+ Total: 10.3 GB in 114 items
+ Dry run: nothing was changed. Re-run with --apply to move these items to the Trash.
 
-App caches, logs, Xcode (DerivedData, device support, archives), iOS simulators, Homebrew, npm, pnpm, Bun, Cargo, Gradle, `~/.cache`, Trash, Downloads (with a count of files older than 30 days), iOS backups and Docker data.
-
-With `--projects <DIR>` it also finds, inside your project folders:
-
-| Artifact | Detected when |
-|----------|---------------|
-| `node_modules` | always |
-| Rust `target/` | a `Cargo.toml` is next to it |
-| `.next/` | a `package.json` is next to it |
-| `.gradle/` | a `build.gradle(.kts)` or `settings.gradle(.kts)` is next to it |
-| Python venv (`.venv`, `venv`) | it contains `pyvenv.cfg` |
-
-Matched folders are not searched further, so nested `node_modules` are not double-counted. Nested locations such as `~/Library/Caches/Homebrew` are subtracted from their parent (`App caches`) so totals never overlap.
-
-### `cmac clean`: plan, then apply
-
-```sh
-cmac clean [OPTIONS]            # dry run: shows the plan, changes nothing
-cmac clean [OPTIONS] --apply    # moves the planned items to the Trash
+$ cmac clean --ids c-b851ce68ff,c-74c3ae4e56 --apply
+ ✔ Moved 2 items (5.1 GB) to the Trash. Empty the Trash to reclaim the space.
 ```
 
-| Option | Description |
-|--------|-------------|
-| `-c, --category <ID>` | Category to clean (ids from `cmac stats`). Repeatable. Default: every `safe` category |
-| `--ids <ID,ID>` | Only these items, by id from a previous dry run |
-| `--projects <DIR>` | Also look for project artifacts here (`node_modules`, `target/`, ...). Repeatable |
-| `--older-than-days <N>` | For Downloads: only items not modified for N days (default 30) |
-| `--apply` | Actually remove the items. Without it nothing is touched |
-| `--permanent` | Delete for good instead of using the Trash (requires `--apply`) |
-| `-y, --yes` | Skip the confirmation prompt (required when not in a terminal, and with `--json`) |
-| `-v, --verbose` | List every item instead of the 15 biggest |
-| `--json` | JSON output |
+Options: `-c/--category ID`, `--projects DIR`, `--older-than-days N` (Downloads, default 30), `--ids`, `--apply`, `--permanent`, `-y/--yes`, `-v`, `--json`.
 
-```sh
-cmac clean                                        # plan for all safe categories
-cmac clean --projects ~/Projects                  # include node_modules, target/, ...
-cmac clean -c dot-cache                           # a `review` category must be named explicitly
-cmac clean --ids c-b851ce68ff,c-74c3ae4e56 --apply
-cmac clean -c trash --apply --permanent           # empty the Trash (permanent by nature)
+### Apps and Uninstall
+
+`cmac apps` lists apps in `/Applications` and `~/Applications` with the size of the app, the data it keeps in `~/Library`, and when it was last active (Spotlight's last-opened date or the last change to its data). Use `--sort size|name|last-used` and `--unused-days 90`.
+
+`cmac uninstall <name | bundle id | path>` finds the app's files by bundle id (including team-prefixed group containers, `.plist`, `.savedState`, `.binarycookies` and ByHost preferences) and, in Application Support, Caches and Logs, by app name.
+
+```text
+$ cmac uninstall raycast
+ Raycast 2.15.1 · com.raycast.macos · /Applications/Raycast.app
+╭──────────┬──────────────┬────────────────────────────────────────────────────────────────╮
+│     SIZE ┆ ID           ┆ ITEM                                                           │
+╞══════════╪══════════════╪════════════════════════════════════════════════════════════════╡
+│ 278.8 MB ┆ c-70eee212d4 ┆ /Applications/Raycast.app                                      │
+│ 540.2 MB ┆ c-d88f718ca4 ┆ ~/Library/Application Support/com.raycast.macos                │
+│  12.3 MB ┆ c-2be6aa8cec ┆ ~/Library/Caches/com.raycast.macos                             │
+│  69.6 KB ┆ c-92695879ed ┆ ~/Library/Preferences/com.raycast.macos.plist                  │
+│  12.3 KB ┆ c-fcf83ba511 ┆ ~/Library/Group Containers/SY64MV22J9.com.raycast.macos.shared │
+╰──────────┴──────────────┴────────────────────────────────────────────────────────────────╯
+ Total: 837.0 MB in 12 items
 ```
 
-How it works:
-- **Plan, then apply.** The dry run lists items with stable ids (`c-` + a hash of the path). `--apply` re-plans against the live disk and only touches what still matches, so ids from an earlier dry run stay valid and a stale plan cannot hit anything new.
-- **Items are the children of a location**, never the location itself: `~/Library/Caches` stays, each app's cache folder is one item you can drop. Project artifacts are removed whole.
-- **Trash by default.** Items go to the Trash and the space is **not** freed until you empty it. cmac uses `NSFileManager`, which needs no extra permissions; Finder's "Put Back" may not be offered, but you can drag items out of the Trash. On external volumes the item goes to that volume's `.Trashes`.
-- `review` categories are never included by default, only when you name them (`-c`) or pick their ids (`--ids`).
-- **Never cleaned by cmac** (it points you to the right tool instead): Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives.
-- The Trash category can only be emptied with `--permanent`.
-- Quit apps first: removing the cache of a running app can make it misbehave until restart.
+- The app must be closed; Apple apps are refused.
+- The `.app` goes first. If it cannot be moved (for example it belongs to another user), its data is kept so the app keeps working.
+- System-wide files (`/Library/LaunchDaemons`, privileged helpers) are listed but never removed: they need admin rights.
+- `cmac uninstall --orphans` lists data named after apps that are no longer installed. Command-line tools and apps installed elsewhere can look orphaned, so these are `review` items and `--apply` needs `--ids`.
 
-### `cmac apps`: installed apps and their footprint
+### Duplicates
 
-```sh
-cmac apps                          # biggest footprint (app + its data) first
-cmac apps --sort last-used         # least recently active first
-cmac apps --unused-days 90         # only apps not active for 90+ days
+`cmac dupes <DIR>...` compares files by size, then a BLAKE3 hash of both ends, then a full hash. Hardlinks are not duplicates. The kept copy is the one outside Downloads, then the oldest, then the shortest path.
+
+```text
+$ cmac dupes ~/Downloads ~/Documents
+╭──────────┬──────────────┬───────────────────────────────────────╮
+│   WASTED ┆ ID           ┆ FILES                                 │
+╞══════════╪══════════════╪═══════════════════════════════════════╡
+│ 450.0 MB ┆ 2 × 450.0 MB ┆ ✔ keep  ~/Documents/Installer.dmg     │
+│          ┆ c-d0c55e6368 ┆ ✗ copy  ~/Documents/Installer (1).dmg │
+╰──────────┴──────────────┴───────────────────────────────────────╯
+ Total: 450.0 MB in 1 extra copies (1 groups). One copy of each file is always kept.
 ```
 
-Lists apps in `/Applications` and `~/Applications` (plus one level of subfolders) with the size of the `.app`, the size of the data it keeps in `~/Library` (**DATA**) and when it was last active. **LAST ACTIVE** is the later of Spotlight's last-opened date (often missing) and the newest change to the app's data, so it is an estimate. Options: `--sort size|name|last-used`, `--unused-days <N>`, `--json`.
+Right before removing a copy, cmac hashes it and the kept copy again; if the kept copy changed or disappeared, nothing is removed. APFS copies made with Finder may share disk blocks, so the real gain can be smaller.
 
-### `cmac uninstall`: remove an app and its leftovers
+### Large files
 
-```sh
-cmac uninstall notion                      # dry run: the app plus every file it left in ~/Library
-cmac uninstall com.raycast.macos           # by bundle id
-cmac uninstall ~/Applications/Foo.app      # by path
-cmac uninstall notion --apply              # move them all to the Trash (asks first)
-cmac uninstall notion --ids c-898b3e326c --apply   # only some items
-cmac uninstall --orphans                   # data left by apps that are no longer installed
-cmac uninstall --orphans --ids c-3e008b0566 --apply
+`cmac large <DIR>... [--min-size 500MB] [--older-than-days N] [--top 50]` lists the biggest files. They are your files, so `--apply` requires `--ids`.
+
+`dupes` and `large` never look inside hidden folders, `node_modules`, `~/Library`, the Trash or macOS packages (`.app`, `.photoslibrary`, `.framework`, `.logicx`, `.pages`…), because removing a file inside one breaks it. Docker disk images are never listed.
+
+### Launch agents
+
+`cmac agents` lists `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`: what runs, whether it starts at login or is kept alive, whether it is loaded, which app installed it, and whether it can still run.
+
+```text
+$ cmac agents
+╭──────────┬────────┬────────┬───────────────────────────┬─────────────────────────────┬────────────────────────────╮
+│ STATUS   ┆ LOADED ┆ SCOPE  ┆ JOB                       ┆ OWNER                       ┆ PROGRAM                    │
+╞══════════╪════════╪════════╪═══════════════════════════╪═════════════════════════════╪════════════════════════════╡
+│ ● ok     ┆ yes    ┆ user   ┆ homebrew.mxcl.redis       ┆ Homebrew                    ┆ /opt/homebrew/bin/redis    │
+│ ● broken ┆        ┆ user   ┆ com.google.keystone.agent ┆ Google Chrome (same vendor) ┆ empty plist                │
+│ ● ok     ┆ yes    ┆ system ┆ us.zoom.updater           ┆ zoom.us (same vendor)       ┆ /Applications/zoom.us.app… │
+╰──────────┴────────┴────────┴───────────────────────────┴─────────────────────────────┴────────────────────────────╯
 ```
 
-Same flags as `clean`: `--ids`, `--apply`, `--permanent`, `-y/--yes`, `--json`, `-v`.
+`cmac agents --apply` moves **broken** jobs in `~/Library/LaunchAgents` to the Trash (the program is gone or the plist is empty). System jobs are never touched. A program on an unplugged drive is `unknown`, not broken.
 
-How leftovers are found: cmac reads the app's bundle id from `Contents/Info.plist` and looks at the **direct children** of `~/Library/{Application Support, Caches, Preferences, Preferences/ByHost, Containers, Group Containers, Logs, Saved Application State, HTTPStorages, WebKit, Cookies, LaunchAgents, Application Scripts}`:
-- **By bundle id** (`safe`): `com.foo.app`, `com.foo.app.helper`, `com.foo.app.plist`, `com.foo.app.savedState`, `com.foo.app.binarycookies`, team-prefixed group containers (`ABCDE12345.com.foo.app.shared`), `group.com.foo.app`. The most specific bundle id wins, so `com.foo` never takes `com.foo.bar`'s files.
-- **By app name** (`review`, only in Application Support, Caches and Logs): e.g. `Application Support/Notion`. Generic vendor names (`Google`, `Adobe`, `Microsoft`, ...) are never matched.
-- **System-wide files** (`/Library/LaunchDaemons`, `/Library/PrivilegedHelperTools`, ...) are listed as skipped: they need admin rights and cmac does not remove them.
+## AI Agent Skill
 
-Safety:
-- Apple apps (`com.apple.*`) are refused. The app must not be running (checked again right before removing).
-- The `.app` is moved first; if that fails (for example an app installed by another user), its data is kept so the app keeps working.
-- If two copies of the same app are installed, their shared data is kept.
-- On apply, every leftover must still be a direct child of one of the folders above and still be named after the app.
-- `--orphans` lists data named after a bundle id that no installed app accounts for (Apple, Homebrew and the vendors of installed apps are excluded). It may still belong to a command-line tool or an app installed elsewhere, so items are `review` and `--apply` requires `--ids`.
-- Removed launch agents stay loaded until you log out.
+cmac ships a skill that teaches an AI agent (Claude Code and other agents that read `SKILL.md`) how to use it: look with `--json`, summarize by risk, **ask you which items to remove**, apply only the approved ids, and report what was freed. It never deletes files directly and never uses `--permanent` unless you ask.
 
-### `cmac dupes`: duplicate files
-
-```sh
-cmac dupes ~/Downloads ~/Documents ~/Desktop       # dry run: groups, the kept copy and the extra copies
-cmac dupes ~/Pictures --min-size 10MB
-cmac dupes ~/Downloads --apply                     # move every extra copy to the Trash
-cmac dupes ~/Downloads --ids c-d0c55e6368 --apply  # only some copies
+```bash
+cmac skill install                       # ~/.claude/skills/cmac
+cmac skill install --dir ~/.codex/skills # another agent's skills folder
+cmac skill print                         # print SKILL.md (paste it into any agent)
 ```
 
-Files are compared by size, then a BLAKE3 hash of their first and last 64 KiB, then a full BLAKE3 hash. Hardlinks are not duplicates. **One copy of each file is always kept**: the one outside Downloads/Trash, then the oldest, then the shortest path. Right before removing a copy, cmac re-hashes it and the kept copy; if the kept copy is gone or changed, nothing is removed. APFS copies made with Finder can share disk blocks, so the space actually freed can be smaller than shown. Options: `--min-size` (default 1MB) plus the usual `--ids`, `--apply`, `--permanent`, `-y`, `--json`, `-v`.
+Then ask your agent something like *"free up space on my Mac"* or *"uninstall Zoom completely"*. The skill source lives in [skills/cmac](skills/cmac).
 
-### `cmac large`: big and old files
+<details>
+<summary><strong>JSON output</strong></summary>
 
-```sh
-cmac large ~ --min-size 1GB
-cmac large ~/Movies /Volumes/Backup --older-than-days 365 --top 20
-cmac large ~ --ids c-a2392109e7 --apply     # these are your files: --apply needs --ids
-```
+Every command prints one JSON object with `schema_version` (currently `1`) and `command`. Fields are only added within a version.
 
-Options: `--min-size` (default 500MB), `--older-than-days N` (by modification time), `--top N` (default 50).
-
-What `dupes` and `large` never look into: hidden folders (`.git`, `.cargo`, ...), `node_modules`, `~/Library`, `~/.Trash`, and macOS packages (`.app`, `.photoslibrary`, `.framework`, `.xcframework`, `.dSYM`, `.logicx`, `.pages`, ...), because removing a file inside one breaks it. Docker disk images (`Docker.raw`) are never listed. Searching `~/Library` or a system folder is refused.
-
-### `cmac agents`: background jobs
-
-```sh
-cmac agents               # every launch agent/daemon, who installed it, and whether it can still run
-cmac agents --apply       # move broken ones in ~/Library/LaunchAgents to the Trash
-```
-
-Lists `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons` with label, program, whether it starts at login or is kept alive, whether it is loaded (your user's jobs), the owning app (matched by bundle id like `uninstall`; `homebrew.mxcl.*` is Homebrew) and a status:
-- `ok`: the program exists.
-- `broken`: the plist is empty or unreadable, has no program, or the program no longer exists.
-- `unknown`: the program is on a volume that is not mounted, or the path is relative.
-
-Only **broken jobs in `~/Library/LaunchAgents`** can be removed; system jobs need admin rights and are never touched. Each one is checked again right before removing it. Removed jobs that are loaded stay loaded until you log out.
-
-## JSON output
-
-Every command supports `--json`. The output carries a `schema_version` (currently `1`) and a `command` field; the shape only changes incompatibly when `schema_version` is bumped. Errors that did not stop the run (for example permission denied) are reported in `issues` with a `permission_denied` flag.
-
-```sh
+```bash
 cmac stats --json | jq '.categories[] | {id, risk, bytes}'
-cmac apps --json | jq '.apps[] | {name, bytes, leftover_bytes, last_active_unix}'
+cmac apps --json | jq '.apps[] | {name, bytes, leftover_bytes}'
+cmac clean --json | jq '.items[] | {id, category, risk, path, bytes}'
 ```
 
-`dupes --json` adds a `groups` array (`keep`, `copies`, `wasted_bytes`) and `agents --json` an `agents` array (`status`, `reason`, `scope`, `owner`, `loaded`, ...); both keep the `clean` shape for `items`/`results`. `large --json` uses `command: "large"`.
+Removing commands share one shape: `mode` (`dry-run`, `trash`, `permanent`), `items[]`, `skipped[]`, `total_bytes`, and after `--apply`, `results[]` (`done`, `skipped` or `failed`, with a message) and `done_bytes`. `uninstall` adds `app` and `running`, `dupes` adds `groups`, `agents` adds `agents`. Full reference: [skills/cmac/references/json.md](skills/cmac/references/json.md).
 
-`uninstall --json` has the same shape as `clean --json` (`command: "uninstall"`) plus an `app` object and a `running` flag; `uninstall --orphans --json` uses `command: "orphans"`.
+</details>
 
 ## Architecture
 
-A Cargo workspace using a hexagonal (ports and adapters) layout, so new frontends (MCP server, GUI) reuse the same logic:
+A Cargo workspace with a hexagonal (ports and adapters) layout, so future frontends (an MCP server, a GUI) reuse the same logic:
 
-```
+```text
 crates/
-  cmac-core         domain types, ports (traits), use cases, rules catalog, safety
-  cmac-infra-macos  real adapters: std::fs, on-disk sizes, Trash, Info.plist, ps, Spotlight, BLAKE3, launchctl
-  cmac-api          serde DTOs and the versioned JSON contract
-  cmac-cli          the `cmac` binary (clap, tables, progress)
+  cmac-core         domain, ports (traits), use cases, rules, safety. No I/O of its own.
+  cmac-infra-macos  adapters: file system, Trash, Info.plist, ps, Spotlight, BLAKE3, launchctl
+  cmac-api          the versioned JSON contract
+  cmac-cli          the cmac binary
 ```
 
-Dependencies point inward: `cmac-cli -> cmac-core::app -> cmac-core::domain`. `cmac-core` knows nothing about clap, terminals or the real file system, which makes use cases testable with an in-memory `FakeFileSystem`. See [docs/architecture.md](docs/architecture.md) for details.
+Use cases are tested against in-memory fakes (no real disk). See [docs/architecture.md](docs/architecture.md) and [docs/releasing.md](docs/releasing.md).
 
-### Safety
-
-- `scan`, `stats` and `apps` are read-only. `clean`, `uninstall`, `dupes`, `large` and `agents` are dry runs unless `--apply` is given.
-- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via the `app::apply_*` use cases.
-- Before touching each item, `apply_clean` re-checks the live disk and refuses anything that: is a protected path (`/System`, `/Applications`, `~`, `~/Library`, `~/Documents`, `~/.ssh`, ...), is not strictly inside your home or a `--projects` folder (no `..` traversal, no `/Users/me2` prefix tricks), is a category location itself, changed type since the plan, or is a mount point.
-- Symlinks are never followed: a symlinked location is skipped, a symlink inside a tree is removed as a link, and permanent deletion never reaches a link's target (tested).
-- Permanent deletion needs `--apply --permanent`, plus typing `delete` in a terminal (or `--yes`).
-
-## Development
-
-```sh
-cargo build --workspace
+```bash
 cargo test --workspace
-cargo run -p cmac-cli -- scan ~/Library/Caches --depth 1
+cargo run -p cmac-cli -- stats
 ```
 
-Conventions: code, comments and CLI output are in English. Use cases return data and never print. The catalog (`crates/cmac-core/src/rules/catalog.rs`) is plain data: to add a category, add a `Rule` with a unique kebab-case `id`, a risk level, a hint and home-relative locations.
+## Known Limitations
 
-## Known limitations
+- Moving to the Trash does not free space until you empty it. cmac uses `NSFileManager`, which needs no extra permissions; Finder's "Put Back" may not be offered, but items can be dragged out of the Trash.
+- `scan /` skips `/System/Volumes` so the Data volume is not counted twice; totals can differ a few percent from `df` (snapshots, unreadable paths).
+- `uninstall` does not remove system-wide files or apps outside `/Applications` and `~/Applications`. Apps whose `.app` is a symlink (Safari) are not listed.
+- Login items registered in System Settings › General › Login Items are not listed by `agents` (reading them needs admin rights).
+- "Last active" is an estimate; Spotlight often has no last-opened date.
 
-- `scan /` skips `/System/Volumes` to avoid counting the Data volume twice (APFS firmlinks); the total can differ a few percent from `df` because of snapshots and unreadable paths.
-- `cmac clean --apply` cannot be undone with Finder's "Put Back" (see above); items stay recoverable in the Trash until you empty it.
-- `--projects` over very large trees can take a while (about 30 s for ~140 GB of projects).
-- Generic `build/` and `dist/` folders are not detected yet (too many false positives).
-- The age of Downloads files uses modification time, which can understate how old a download is if it was moved or edited.
-- `uninstall` does not remove system-wide files (they need admin rights), apps installed outside `/Applications` and `~/Applications`, or Apple apps. Apps whose `.app` is a symlink (Safari) are not listed.
-- `dupes` cannot tell APFS clones apart from real copies, so "wasted" is an upper bound.
-- Login items registered with Background Task Management (System Settings > General > Login Items) are not listed by `agents` (reading them needs admin rights).
-- LAST ACTIVE is an estimate: Spotlight often has no last-opened date, and data can change while an app is not in use (background helpers).
+## Support
+
+- If cmac saved you some space, a ⭐ helps others find it.
+- Found a bug, or a folder cmac should know about? [Open an issue](https://github.com/elmerjacobo97/cmac/issues).
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

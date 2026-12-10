@@ -171,6 +171,7 @@ dependencies = [
  "comfy-table",
  "indicatif",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

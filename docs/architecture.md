@@ -65,3 +65,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `app/large.rs`: filter by `disk_size` and mtime; ids are resolved before `--top` truncation. The CLI requires `--ids` to apply.
 - `app/agents.rs`: status `ok`/`broken`/`unknown` (unmounted `/Volumes/<x>` is unknown, never broken); owner via the Phase 4 matching helpers (`claims`, `vendor`); only broken user agents become plan items, and apply re-reads the plist.
 - All three reuse `CleanPlan`/`CleanReport`, `guard::{check_live, dispose}` and the CLI `run_flow`.
+
+## Phase 6 notes
+- The agent skill lives in `skills/cmac/` (`SKILL.md` + `references/json.md`) and is embedded in the binary with `include_str!` (`crates/cmac-cli/src/skill.rs`), so `cmac skill install|print` works for brew/curl installs. Install never overwrites a locally edited file without `--force`.
+- Distribution: `release.yml` builds both macOS targets on tags, `install.sh` downloads + verifies checksums, `scripts/update-formula.sh` renders the tap formula from `packaging/homebrew/cmac.rb.tmpl`. See `docs/releasing.md`.

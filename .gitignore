@@ -80,3 +80,4 @@ temp/
 # Node tooling if a web/GUI frontend is added
 node_modules/
 .pnpm-store/
+/dist

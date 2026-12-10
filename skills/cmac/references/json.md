@@ -1,0 +1,44 @@
+# cmac JSON reference (schema_version 1)
+
+Every command prints one JSON object with `schema_version` (currently `1`) and `command`. Fields are only added within a schema version; an incompatible change bumps it. Sizes are bytes on disk (`bytes`, `*_bytes`). Paths are absolute.
+
+## Read-only commands
+
+**`scan`**: `root` (tree: `path`, `kind` dir|file|symlink|other, `bytes`, `children`), `total_bytes`, `files`, `dirs`, `largest_files[] {path, bytes}`, `issues[]`.
+
+**`stats`**: `categories[] {id, name, description, risk, hint, bytes, files, old_bytes?, old_after_days?, paths[] {path, bytes}}`, `safe_bytes`, `review_bytes`, `issues[]`.
+
+**`apps`**: `apps[] {name, bundle_id, version, path, bytes, leftover_bytes, last_used_unix, last_active_unix}`, `total_bytes`, `issues[]`. `last_used_unix` comes from Spotlight (often null); `last_active_unix` is the later of that and the newest change to the app's data (an estimate).
+
+`issues[] {path, message, permission_denied}`: paths that could not be read. `permission_denied: true` usually means missing Full Disk Access.
+
+## Plan / apply commands
+
+`clean`, `uninstall`, `orphans` (`uninstall --orphans`), `dupes`, `large`, `agents` share one shape:
+
+| Field | Meaning |
+|---|---|
+| `mode` | `dry-run`, `trash` or `permanent` |
+| `items[] {id, category, risk, path, bytes}` | What the plan would remove (or tried to remove when applied) |
+| `skipped[] {what, reason}` | Things left out of the plan, with the reason (refused categories, unreadable folders, system files) |
+| `total_bytes` | Sum of `items[].bytes` |
+| `results[] {id, path, bytes, status, message}` | Only after `--apply`: `status` is `done`, `skipped` (re-validation refused it; `message` says why) or `failed` (the OS refused) |
+| `done_bytes` | Bytes moved to the Trash or deleted; `0` for a dry run |
+
+Extra fields:
+
+- `uninstall`: `app {name, bundle_id, version, path, bytes, leftover_bytes, last_used_unix, last_active_unix}` and `running` (true = quit the app before applying). The first item (category `app-bundle`) is the `.app` itself.
+- `dupes`: `groups[] {bytes, wasted_bytes, keep, copies[]}`. `keep` is never an item; `copies` are.
+- `agents`: `agents[] {path, label, program, scope (user|system), loaded, run_at_load, keep_alive, status (ok|broken|unknown), reason, owner}`. Only broken `user` agents appear in `items`.
+
+## Categories and risk
+
+`risk` is `safe` (regenerates by itself) or `review` (may hold something the user cares about). Category ids:
+
+- clean: `user-caches`, `user-logs`, `xcode-derived-data`, `xcode-device-support`, `homebrew-cache`, `npm-cache`, `pnpm-store`, `bun-cache`, `cargo-cache`, `gradle-cache`, `dot-cache`, `trash`, `downloads`; projects: `project-node-modules`, `project-rust-target`, `project-next-build`, `project-gradle`, `project-python-venv`. Never cleaned (listed in `skipped` with a hint): `xcode-archives`, `simulators`, `ios-backups`, `docker-data`.
+- uninstall: `app-bundle`, `app-support`, `app-caches`, `app-preferences`, `app-preferences-byhost`, `app-containers`, `app-group-containers`, `app-logs`, `app-saved-state`, `app-http-storage`, `app-webkit`, `app-cookies`, `app-launch-agents`, `app-scripts`, `app-name-match` (review).
+- `orphan`, `duplicate`, `large-file` (review); `broken-agent` (safe).
+
+## Errors
+
+Refusals exit with a non-zero status and a one-line message on stderr starting with `Error:` (unknown id, unknown category, app running, `--apply` without `--yes` outside a terminal, `--ids` required, refused folder). No JSON is printed in that case.
