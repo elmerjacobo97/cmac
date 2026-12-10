@@ -27,6 +27,7 @@ fn entry(path: &Path, m: &Metadata) -> FsEntry {
         kind: kind_of(m.file_type()),
         // st_blocks is always in 512-byte units, regardless of the FS block size.
         disk_size: m.blocks() * 512,
+        len: m.len(),
         id: Some(FileId { dev: m.dev(), ino: m.ino() }),
         nlink: m.nlink(),
         modified: m.modified().ok(),

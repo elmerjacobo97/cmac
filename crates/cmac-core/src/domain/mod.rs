@@ -2,11 +2,13 @@
 
 mod apps;
 mod clean;
+mod files;
 mod scan;
 mod size;
 mod stats;
 
 pub use apps::{App, AppsReport, UninstallPlan};
+pub use files::{Agent, AgentScope, AgentStatus, AgentsReport, DupeGroup, DupesPlan};
 pub use clean::{CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, Outcome, PlanItem, Skipped};
 pub use scan::{LargeFile, Node, NodeKind, ScanIssue, ScanReport};
 pub use size::Size;

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+blake3 = "1.8.9"
 cmac-core = { version = "0.1.0", path = "../cmac-core" }
 plist = "1.10.5"
 trash = "5.4.0"

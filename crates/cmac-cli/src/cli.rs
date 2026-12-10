@@ -21,6 +21,12 @@ pub enum Command {
     Apps(AppsArgs),
     /// Remove an app together with its files in ~/Library (dry run unless --apply)
     Uninstall(UninstallArgs),
+    /// Find identical files in folders you choose; one copy is always kept (dry run unless --apply)
+    Dupes(DupesArgs),
+    /// List the biggest (optionally oldest) files in folders you choose (--apply needs --ids)
+    Large(LargeArgs),
+    /// List background launch agents/daemons and remove broken ones (dry run unless --apply)
+    Agents(AgentsArgs),
 }
 
 #[derive(Args)]
@@ -128,6 +134,42 @@ pub struct UninstallArgs {
     /// Instead of an app: data left by apps that are no longer installed (--apply needs --ids)
     #[arg(long)]
     pub orphans: bool,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct DupesArgs {
+    /// Folders to search (hidden folders, node_modules, ~/Library and app/photo libraries are skipped)
+    #[arg(required = true, value_name = "DIR")]
+    pub dirs: Vec<PathBuf>,
+    /// Ignore files smaller than this
+    #[arg(long, value_name = "SIZE", default_value = "1MB")]
+    pub min_size: Size,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct LargeArgs {
+    /// Folders to search (same skip rules as `dupes`)
+    #[arg(required = true, value_name = "DIR")]
+    pub dirs: Vec<PathBuf>,
+    /// Only files at least this big
+    #[arg(long, value_name = "SIZE", default_value = "500MB")]
+    pub min_size: Size,
+    /// Only files not modified for this many days
+    #[arg(long, value_name = "DAYS")]
+    pub older_than_days: Option<u64>,
+    /// Show at most this many files
+    #[arg(long, default_value_t = 50)]
+    pub top: usize,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct AgentsArgs {
     #[command(flatten)]
     pub run: ApplyArgs,
 }

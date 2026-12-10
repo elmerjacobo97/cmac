@@ -1,7 +1,7 @@
 //! In-memory file system for use-case tests (no real disk access).
 
 use crate::domain::NodeKind;
-use crate::ports::{AppInspector, BundleInfo, DirListing, FileId, FileSystem, FsEntry, Trasher};
+use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, Trasher};
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -32,6 +32,7 @@ impl FakeFileSystem {
             path: path.into(),
             kind: NodeKind::Dir,
             disk_size,
+            len: disk_size,
             id: None,
             nlink: 1,
             modified: None,
@@ -43,6 +44,7 @@ impl FakeFileSystem {
             path: path.into(),
             kind: NodeKind::File,
             disk_size,
+            len: disk_size,
             id: None,
             nlink: 1,
             modified: None,
@@ -54,6 +56,7 @@ impl FakeFileSystem {
             path: path.into(),
             kind: NodeKind::Symlink,
             disk_size,
+            len: disk_size,
             id: None,
             nlink: 1,
             modified: None,
@@ -79,6 +82,7 @@ impl FakeFileSystem {
                 path: p.into(),
                 kind: NodeKind::File,
                 disk_size,
+                len: disk_size,
                 id: Some(FileId { dev, ino }),
                 nlink: 2,
                 modified: None,
@@ -193,5 +197,69 @@ impl AppInspector for FakeAppInspector {
 
     fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>> {
         apps.iter().map(|a| self.last_used.get(a).copied()).collect()
+    }
+}
+
+/// Hashes in-memory contents registered per path.
+#[derive(Default)]
+pub struct FakeHasher {
+    contents: HashMap<PathBuf, Vec<u8>>,
+}
+
+impl FakeHasher {
+    pub fn content(&mut self, path: &str, bytes: &[u8]) {
+        self.contents.insert(path.into(), bytes.to_vec());
+    }
+
+    fn digest(bytes: &[u8]) -> [u8; 32] {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h);
+        let mut out = [0u8; 32];
+        out[..8].copy_from_slice(&h.finish().to_le_bytes());
+        out
+    }
+
+    fn get(&self, path: &Path) -> io::Result<&Vec<u8>> {
+        self.contents.get(path).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+}
+
+impl ContentHasher for FakeHasher {
+    fn hash_ends(&self, path: &Path, chunk: u64) -> io::Result<[u8; 32]> {
+        let c = self.get(path)?;
+        let n = (chunk as usize).min(c.len());
+        Ok(Self::digest(&[&c[..n], &c[c.len() - n..]].concat()))
+    }
+
+    fn hash_full(&self, path: &Path) -> io::Result<[u8; 32]> {
+        Ok(Self::digest(self.get(path)?))
+    }
+}
+
+/// Launch job plists and loaded labels in memory. Unknown plists are unreadable.
+#[derive(Default)]
+pub struct FakeLaunchInspector {
+    jobs: HashMap<PathBuf, LaunchJob>,
+    loaded: HashSet<String>,
+}
+
+impl FakeLaunchInspector {
+    pub fn job(&mut self, path: &str, job: LaunchJob) {
+        self.jobs.insert(path.into(), job);
+    }
+
+    pub fn loaded(&mut self, label: &str) {
+        self.loaded.insert(label.into());
+    }
+}
+
+impl LaunchInspector for FakeLaunchInspector {
+    fn read_job(&self, plist: &Path) -> io::Result<LaunchJob> {
+        self.jobs.get(plist).cloned().ok_or_else(|| io::Error::other("not a valid plist"))
+    }
+
+    fn loaded_labels(&self) -> io::Result<HashSet<String>> {
+        Ok(self.loaded.clone())
     }
 }

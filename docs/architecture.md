@@ -9,7 +9,7 @@ frontends (cmac-cli, future cmac-mcp / cmac-gui)
 cmac-core::app  (use cases: scan, stats, clean, apps, ...)  -->  cmac-core::domain (pure types)
       | depend on
       v
-cmac-core::ports (traits: FileSystem, Trasher, AppInspector, ProgressSink)
+cmac-core::ports (traits: FileSystem, Trasher, AppInspector, ContentHasher, LaunchInspector, ProgressSink)
       ^ implemented by
 cmac-infra-macos (std::fs, st_blocks, Trash, plist, ...)
 
@@ -56,3 +56,12 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - Apply re-validates the app record (still in an app dir, same bundle id, not Apple, not running) and each leftover (direct child of a known location, inside home, still named after the app).
 - Orphans: bundle-id-shaped names no installed app or vendor accounts for; plain files only when `.plist`/`.binarycookies`; Apple namespaces (`com.apple`, `is.workflow`, `tvappservices`) and `homebrew.` excluded. The CLI requires `--ids` to apply.
 - `last_active` = max(Spotlight last-opened, newest mtime of the app's leftover entries).
+
+## Phase 5 notes
+- New ports: `ContentHasher` (`hash_ends`, `hash_full`; `Blake3Hasher` refuses non-regular files) and `LaunchInspector` (`read_job` via the `plist` crate, `loaded_labels` via `launchctl list`). Fakes: `FakeHasher`, `FakeLaunchInspector`.
+- `FsEntry.len` (apparent size) added: duplicates are compared by length, not allocated blocks.
+- `app/walk.rs` is the shared walker for `dupes` and `large`: `validate_roots` (no system folders, `~/Library` or packages), skip rules from `rules::files`, and `reachable()` which apply uses to re-check that an item is somewhere the walk would go.
+- `app/dupes.rs`: size -> ends hash -> full hash; hardlinks collapsed by `FileId`; keeper rank = (in Downloads/Trash, unknown mtime, mtime, path length, path). Apply re-hashes item and keeper and refuses when the keeper is missing, changed, the same inode, or also being removed.
+- `app/large.rs`: filter by `disk_size` and mtime; ids are resolved before `--top` truncation. The CLI requires `--ids` to apply.
+- `app/agents.rs`: status `ok`/`broken`/`unknown` (unmounted `/Volumes/<x>` is unknown, never broken); owner via the Phase 4 matching helpers (`claims`, `vendor`); only broken user agents become plan items, and apply re-reads the plist.
+- All three reuse `CleanPlan`/`CleanReport`, `guard::{check_live, dispose}` and the CLI `run_flow`.

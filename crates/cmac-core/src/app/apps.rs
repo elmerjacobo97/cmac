@@ -43,15 +43,15 @@ fn suggest(s: &[String]) -> String {
 
 // ---------------------------------------------------------------- discovery
 
-struct Installed {
-    path: PathBuf,
-    stem: String,
-    info: BundleInfo,
-    id_lower: String,
+pub(crate) struct Installed {
+    pub path: PathBuf,
+    pub stem: String,
+    pub info: BundleInfo,
+    pub id_lower: String,
 }
 
 impl Installed {
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         self.info.display_name.clone().unwrap_or_else(|| self.stem.clone())
     }
 
@@ -64,7 +64,7 @@ fn is_app_bundle(e: &FsEntry) -> bool {
     e.kind == NodeKind::Dir && e.path.extension().is_some_and(|x| x == "app")
 }
 
-fn discover(fs: &dyn FileSystem, inspector: &dyn AppInspector, home: &Path, issues: &mut Vec<ScanIssue>) -> Vec<Installed> {
+pub(crate) fn discover(fs: &dyn FileSystem, inspector: &dyn AppInspector, home: &Path, issues: &mut Vec<ScanIssue>) -> Vec<Installed> {
     let mut bundles = Vec::new();
     for dir in app_dirs(home) {
         let listing = match fs.read_dir(&dir) {
@@ -106,7 +106,7 @@ fn discover(fs: &dyn FileSystem, inspector: &dyn AppInspector, home: &Path, issu
 // ---------------------------------------------------------------- matching
 
 /// A bundle id cmac is willing to match files against: at least two non-empty components.
-fn valid_id(id_lower: &str) -> bool {
+pub(crate) fn valid_id(id_lower: &str) -> bool {
     let parts: Vec<&str> = id_lower.split('.').collect();
     parts.len() >= 2 && parts.iter().all(|p| !p.is_empty())
 }
@@ -118,7 +118,7 @@ fn is_apple(id_lower: &str) -> bool {
 
 /// Strips what macOS adds around a bundle id in file names: `.plist`, `.savedState`,
 /// `.binarycookies`, a 10-character team id prefix and `group.`/`groups.`/`systemgroup.`. Keeps the case.
-fn strip_decorations(name: &str) -> &str {
+pub(crate) fn strip_decorations(name: &str) -> &str {
     let mut n = name;
     for suffix in [".plist", ".savedState", ".binarycookies"] {
         if let Some(cut) = n.len().checked_sub(suffix.len())
@@ -143,7 +143,7 @@ fn strip_decorations(name: &str) -> &str {
 }
 
 /// `norm` (lowercase) is the bundle id itself or something derived from it (`id.helper`, `id.<UUID>`).
-fn claims(norm: &str, id_lower: &str) -> bool {
+pub(crate) fn claims(norm: &str, id_lower: &str) -> bool {
     norm == id_lower || norm.strip_prefix(id_lower).is_some_and(|rest| rest.starts_with('.'))
 }
 
@@ -157,7 +157,7 @@ fn looks_like_bundle_id(stripped: &str) -> bool {
 }
 
 /// First two components: `com.google.Chrome` -> `com.google`.
-fn vendor(id_lower: &str) -> String {
+pub(crate) fn vendor(id_lower: &str) -> String {
     id_lower.split('.').take(2).collect::<Vec<_>>().join(".")
 }
 

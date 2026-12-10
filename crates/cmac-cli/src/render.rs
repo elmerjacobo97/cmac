@@ -1,5 +1,5 @@
 use cmac_core::domain::{
-    App, AppsReport, CategoryStat, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanIssue, ScanReport, Size, StatsReport,
+    Agent, AgentScope, AgentStatus, App, AppsReport, CategoryStat, DupesPlan, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanIssue, ScanReport, Size, StatsReport,
 };
 use cmac_core::ports::ProgressSink;
 use comfy_table::presets::UTF8_FULL_CONDENSED;
@@ -30,6 +30,23 @@ impl ProgressSink for Spinner {
         if dirs % 64 == 0 {
             self.0.set_message(current.display().to_string());
         }
+    }
+}
+
+/// Spinner with a fixed message, for work that reports no progress.
+pub struct Busy(ProgressBar);
+
+impl Busy {
+    pub fn new(msg: &str) -> Self {
+        let pb = ProgressBar::new_spinner();
+        pb.set_style(ProgressStyle::with_template("{spinner} {msg} ({elapsed})").unwrap());
+        pb.set_message(msg.to_string());
+        pb.enable_steady_tick(Duration::from_millis(100));
+        Self(pb)
+    }
+
+    pub fn finish(&self) {
+        self.0.finish_and_clear();
     }
 }
 
@@ -201,7 +218,7 @@ pub fn stats_report(r: &StatsReport, min_bytes: u64, verbose: bool) {
     print_issues(&r.issues);
 }
 
-fn print_issues(issues: &[ScanIssue]) {
+pub fn print_issues(issues: &[ScanIssue]) {
     const SHOWN: usize = 5;
     let (denied, other): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.permission_denied);
 
@@ -410,4 +427,103 @@ pub fn app_header(app: &App, running: bool) {
             .add_attribute(Attribute::Bold)]);
         println!("{t}");
     }
+}
+
+pub fn dupes(dp: &DupesPlan, verbose: bool) {
+    println!();
+    if dp.groups.is_empty() {
+        println!(" No duplicates found.");
+        return;
+    }
+    let limit = if verbose { dp.groups.len() } else { 15 };
+    let mut t = table();
+    t.set_header(vec![
+        header("WASTED", CellAlignment::Right),
+        header("ID", CellAlignment::Left),
+        header("FILES", CellAlignment::Left),
+    ]);
+    for g in dp.groups.iter().take(limit) {
+        t.add_row(vec![
+            size_cell(g.wasted()),
+            Cell::new(format!("{} × {}", g.copies.len() + 1, Size(g.size))).add_attribute(Attribute::Dim),
+            Cell::new(format!("✔ keep  {}", display_name(&g.keep))).fg(Color::Green),
+        ]);
+        let ids: std::collections::HashMap<&Path, &str> =
+            dp.plan.items.iter().map(|i| (i.path.as_path(), i.id.as_str())).collect();
+        for c in &g.copies {
+            t.add_row(vec![
+                Cell::new(""),
+                Cell::new(ids.get(c.as_path()).copied().unwrap_or("")).add_attribute(Attribute::Dim),
+                Cell::new(format!("✗ copy  {}", display_name(c))),
+            ]);
+        }
+    }
+    println!("{t}");
+    if dp.groups.len() > limit {
+        println!(" ... and {} more groups (use -v or --json to list them all)", dp.groups.len() - limit);
+    }
+    println!(
+        "\n Total: {} in {} extra copies ({} groups). One copy of each file is always kept.",
+        Size(dp.plan.total()),
+        dp.plan.items.len(),
+        dp.groups.len()
+    );
+    println!(" APFS copies made with Finder may share space, so the real gain can be smaller.");
+}
+
+pub fn agents(agents: &[Agent]) {
+    println!();
+    if agents.is_empty() {
+        println!(" No launch agents or daemons found.");
+        return;
+    }
+    let mut t = table();
+    t.set_header(vec![
+        header("STATUS", CellAlignment::Left),
+        header("LOADED", CellAlignment::Left),
+        header("SCOPE", CellAlignment::Left),
+        header("JOB", CellAlignment::Left),
+        header("OWNER", CellAlignment::Left),
+        header("PROGRAM", CellAlignment::Left),
+    ]);
+    for a in agents {
+        let (status, color, detail) = match &a.status {
+            AgentStatus::Ok => ("● ok", Color::Green, None),
+            AgentStatus::Broken(r) => ("● broken", Color::Red, Some(r)),
+            AgentStatus::Unknown(r) => ("● unknown", Color::Grey, Some(r)),
+        };
+        let name = a.label.clone().unwrap_or_else(|| {
+            a.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        });
+        let mut program = a.program.as_deref().map(display_name).unwrap_or_default();
+        if let Some(d) = detail {
+            if !program.is_empty() {
+                program.push('\n');
+            }
+            program.push_str(d);
+        }
+        let mut flags = Vec::new();
+        if a.run_at_load {
+            flags.push("at login");
+        }
+        if a.keep_alive {
+            flags.push("kept alive");
+        }
+        let job = if flags.is_empty() { name } else { format!("{name}\n{}", flags.join(", ")) };
+        t.add_row(vec![
+            Cell::new(status).fg(color),
+            Cell::new(if a.loaded { "yes" } else { "" }),
+            Cell::new(match a.scope {
+                AgentScope::User => "user",
+                AgentScope::System => "system",
+            })
+            .add_attribute(Attribute::Dim),
+            Cell::new(job).add_attribute(Attribute::Bold),
+            Cell::new(a.owner.as_deref().unwrap_or("")),
+            Cell::new(program).add_attribute(Attribute::Dim),
+        ]);
+    }
+    println!("{t}");
+    println!(" user = ~/Library/LaunchAgents (cmac removes broken ones)   system = /Library (needs admin; never touched)");
+    println!(" LOADED is only known for your user's jobs.");
 }

@@ -4,16 +4,16 @@ mod render;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use cli::{AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, UninstallArgs};
+use cli::{AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs};
 use cmac_api::{AppsOutput, CleanOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
-    ScanOptions, Selection, StatsOptions, apply_clean, apply_orphans, apply_uninstall, list_apps, plan_clean, plan_orphans,
-    plan_uninstall, scan, stats,
+    LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
+    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats,
 };
 use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
-use cmac_infra_macos::{MacAppInspector, MacTrasher, StdFileSystem};
+use cmac_infra_macos::{Blake3Hasher, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -73,6 +73,9 @@ fn main() -> Result<()> {
         Command::Clean(args) => run_clean(args)?,
         Command::Apps(args) => run_apps(args)?,
         Command::Uninstall(args) => run_uninstall(args)?,
+        Command::Dupes(args) => run_dupes(args)?,
+        Command::Large(args) => run_large(args)?,
+        Command::Agents(args) => run_agents(args)?,
     }
     Ok(())
 }
@@ -210,6 +213,103 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
         && r.outcomes.iter().any(|o| o.outcome == Outcome::Done && o.item.category.id == "app-launch-agents")
     {
         println!(" Removed launch agents stay loaded until you log out (or `launchctl bootout gui/$UID <plist>`).");
+    }
+    Ok(())
+}
+
+fn canonical_dirs(dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    dirs.iter()
+        .map(|d| std::fs::canonicalize(d).with_context(|| format!("invalid path: {}", d.display())))
+        .collect()
+}
+
+/// Spinner with a fixed message for steps that report no progress.
+fn busy<T>(json: bool, msg: &str, f: impl FnOnce() -> T) -> T {
+    if json || !std::io::stderr().is_terminal() {
+        return f();
+    }
+    let b = render::Busy::new(msg);
+    let r = f();
+    b.finish();
+    r
+}
+
+fn run_dupes(args: DupesArgs) -> Result<()> {
+    let home = home()?;
+    let roots = canonical_dirs(&args.dirs)?;
+    let a = &args.run;
+    let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
+    let dp = busy(a.json, "Looking for duplicates", || {
+        plan_dupes(&StdFileSystem, &Blake3Hasher, &home, &roots, args.min_size.bytes(), ids)
+    })?;
+    run_flow(
+        a,
+        &dp.plan,
+        &|verbose| {
+            render::dupes(&dp, verbose);
+            render::print_issues(&dp.issues);
+        },
+        &|report| match report {
+            None => CleanOutput::dry_run(&dp.plan).dupes(&dp.groups),
+            Some(r) => CleanOutput::applied(&dp.plan, r).dupes(&dp.groups),
+        },
+        &|d| apply_dupes(&StdFileSystem, &Blake3Hasher, &MacTrasher::new(), &home, &roots, &dp, d),
+    )?;
+    Ok(())
+}
+
+fn run_large(args: LargeArgs) -> Result<()> {
+    let home = home()?;
+    let roots = canonical_dirs(&args.dirs)?;
+    let a = &args.run;
+    if a.apply && a.ids.is_empty() {
+        bail!("large --apply needs --ids: these are your files, pick them from a dry run");
+    }
+    let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
+    let opts =
+        LargeOptions { min_size: args.min_size.bytes(), older_than_days: args.older_than_days, now: SystemTime::now(), top: args.top };
+    let plan = busy(a.json, "Looking for large files", || plan_large(&StdFileSystem, &home, &roots, &opts, ids))?;
+    run_flow(
+        a,
+        &plan,
+        &|verbose| render::clean_plan(&plan, verbose),
+        &|report| match report {
+            None => CleanOutput::dry_run(&plan).command("large"),
+            Some(r) => CleanOutput::applied(&plan, r).command("large"),
+        },
+        &|d| apply_large(&StdFileSystem, &MacTrasher::new(), &home, &roots, &plan, d),
+    )?;
+    Ok(())
+}
+
+fn run_agents(args: AgentsArgs) -> Result<()> {
+    let home = home()?;
+    let a = &args.run;
+    let mut report = list_agents(&StdFileSystem, &MacLaunchInspector, &MacAppInspector, &home);
+    if !a.ids.is_empty() {
+        let unknown: Vec<&String> = a.ids.iter().filter(|id| !report.plan.items.iter().any(|i| &i.id == *id)).collect();
+        if !unknown.is_empty() {
+            bail!("unknown item id(s): {}. Run `cmac agents` to list current ids", unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
+        }
+        report.plan.items.retain(|i| a.ids.contains(&i.id));
+    }
+    let r = run_flow(
+        a,
+        &report.plan,
+        &|verbose| {
+            render::agents(&report.agents);
+            if !report.plan.items.is_empty() {
+                render::clean_plan(&report.plan, verbose);
+            }
+        },
+        &|rep| match rep {
+            None => CleanOutput::dry_run(&report.plan).agents(&report.agents),
+            Some(r) => CleanOutput::applied(&report.plan, r).agents(&report.agents),
+        },
+        &|d| apply_agents(&StdFileSystem, &MacLaunchInspector, &MacTrasher::new(), &home, &report.plan, d),
+    )?;
+    if r.is_some() && !a.json {
+        println!(" Removed agents that are still loaded stay loaded until you log out.");
     }
     Ok(())
 }

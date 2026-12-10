@@ -1,7 +1,7 @@
 //! Versioned data contract shared by the CLI, MCP, GUI and the agent skill.
 //! Domain types carry no serde; they are converted to stable DTOs here.
 
-use cmac_core::domain::{App, AppsReport, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanReport, StatsReport, UninstallPlan};
+use cmac_core::domain::{Agent, AgentScope, AgentStatus, App, AppsReport, DupeGroup, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanReport, StatsReport, UninstallPlan};
 use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
@@ -176,6 +176,12 @@ pub struct CleanOutput {
     /// The app was running when planned; apply refuses until it quits (`uninstall` only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running: Option<bool>,
+    /// Duplicate groups (`dupes` only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<DupeGroupDto>>,
+    /// Every launch job found (`agents` only); `items` holds the removable broken ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<AgentDto>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -265,12 +271,26 @@ impl CleanOutput {
             done_bytes: done,
             app: None,
             running: None,
+            groups: None,
+            agents: None,
         }
     }
 
     /// Same shape for another command (`uninstall`, `orphans`).
     pub fn command(mut self, command: &'static str) -> Self {
         self.command = command;
+        self
+    }
+
+    pub fn dupes(mut self, groups: &[DupeGroup]) -> Self {
+        self.command = "dupes";
+        self.groups = Some(groups.iter().map(DupeGroupDto::from).collect());
+        self
+    }
+
+    pub fn agents(mut self, agents: &[Agent]) -> Self {
+        self.command = "agents";
+        self.agents = Some(agents.iter().map(AgentDto::from).collect());
         self
     }
 
@@ -337,6 +357,68 @@ impl AppsOutput {
             apps: apps.iter().map(|a| AppDto::from(*a)).collect(),
             total_bytes: apps.iter().map(|a| a.size + a.leftover_size).sum(),
             issues: issues_dto(&r.issues),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DupeGroupDto {
+    /// Size of one copy.
+    pub bytes: u64,
+    /// Space taken by the removable copies (upper bound: APFS clones share blocks).
+    pub wasted_bytes: u64,
+    pub keep: String,
+    pub copies: Vec<String>,
+}
+
+impl From<&DupeGroup> for DupeGroupDto {
+    fn from(g: &DupeGroup) -> Self {
+        Self {
+            bytes: g.size,
+            wasted_bytes: g.wasted(),
+            keep: g.keep.to_string_lossy().into_owned(),
+            copies: g.copies.iter().map(|c| c.to_string_lossy().into_owned()).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AgentDto {
+    pub path: String,
+    pub label: Option<String>,
+    pub program: Option<String>,
+    /// "user" | "system"
+    pub scope: &'static str,
+    pub loaded: bool,
+    pub run_at_load: bool,
+    pub keep_alive: bool,
+    /// "ok" | "broken" | "unknown"
+    pub status: &'static str,
+    pub reason: Option<String>,
+    pub owner: Option<String>,
+}
+
+impl From<&Agent> for AgentDto {
+    fn from(a: &Agent) -> Self {
+        let (status, reason) = match &a.status {
+            AgentStatus::Ok => ("ok", None),
+            AgentStatus::Broken(r) => ("broken", Some(r.clone())),
+            AgentStatus::Unknown(r) => ("unknown", Some(r.clone())),
+        };
+        Self {
+            path: a.path.to_string_lossy().into_owned(),
+            label: a.label.clone(),
+            program: a.program.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            scope: match a.scope {
+                AgentScope::User => "user",
+                AgentScope::System => "system",
+            },
+            loaded: a.loaded,
+            run_at_load: a.run_at_load,
+            keep_alive: a.keep_alive,
+            status,
+            reason,
+            owner: a.owner.clone(),
         }
     }
 }

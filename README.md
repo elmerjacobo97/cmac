@@ -2,7 +2,7 @@
 
 A command-line tool written in Rust to find out what is eating your Mac's disk space, clean it up safely and uninstall apps together with the files they leave behind. No GUI, no web interface: just a fast CLI with human-readable tables and a stable JSON output that scripts and AI agents can consume.
 
-> **Status:** early development. `scan`, `stats` and `apps` are read-only. `clean` and `uninstall` are the only commands that change your disk, and they do nothing unless you pass `--apply`.
+> **Status:** early development. `scan`, `stats` and `apps` are read-only. `clean`, `uninstall`, `dupes`, `large` and `agents` can change your disk, and they do nothing unless you pass `--apply`.
 
 ## Features
 
@@ -12,7 +12,7 @@ A command-line tool written in Rust to find out what is eating your Mac's disk s
 | 2 | `cmac stats`: reclaimable space by known category, with risk levels | Done |
 | 3 | `cmac clean`: plan, then apply (moves to Trash, dry-run by default) | Done |
 | 4 | `cmac apps` / `cmac uninstall`: app uninstaller that finds leftovers in `~/Library` | Done |
-| 5 | Duplicates, large/old files, launch agents | Planned |
+| 5 | `cmac dupes`, `cmac large`, `cmac agents`: duplicates, large/old files, launch agents | Done |
 | 6 | Agent skill (`SKILL.md`) so an AI agent can decide what to clean, with your approval | Planned |
 | 7 | MCP server and a visual frontend | Planned |
 
@@ -199,6 +199,43 @@ Safety:
 - `--orphans` lists data named after a bundle id that no installed app accounts for (Apple, Homebrew and the vendors of installed apps are excluded). It may still belong to a command-line tool or an app installed elsewhere, so items are `review` and `--apply` requires `--ids`.
 - Removed launch agents stay loaded until you log out.
 
+### `cmac dupes`: duplicate files
+
+```sh
+cmac dupes ~/Downloads ~/Documents ~/Desktop       # dry run: groups, the kept copy and the extra copies
+cmac dupes ~/Pictures --min-size 10MB
+cmac dupes ~/Downloads --apply                     # move every extra copy to the Trash
+cmac dupes ~/Downloads --ids c-d0c55e6368 --apply  # only some copies
+```
+
+Files are compared by size, then a BLAKE3 hash of their first and last 64 KiB, then a full BLAKE3 hash. Hardlinks are not duplicates. **One copy of each file is always kept**: the one outside Downloads/Trash, then the oldest, then the shortest path. Right before removing a copy, cmac re-hashes it and the kept copy; if the kept copy is gone or changed, nothing is removed. APFS copies made with Finder can share disk blocks, so the space actually freed can be smaller than shown. Options: `--min-size` (default 1MB) plus the usual `--ids`, `--apply`, `--permanent`, `-y`, `--json`, `-v`.
+
+### `cmac large`: big and old files
+
+```sh
+cmac large ~ --min-size 1GB
+cmac large ~/Movies /Volumes/Backup --older-than-days 365 --top 20
+cmac large ~ --ids c-a2392109e7 --apply     # these are your files: --apply needs --ids
+```
+
+Options: `--min-size` (default 500MB), `--older-than-days N` (by modification time), `--top N` (default 50).
+
+What `dupes` and `large` never look into: hidden folders (`.git`, `.cargo`, ...), `node_modules`, `~/Library`, `~/.Trash`, and macOS packages (`.app`, `.photoslibrary`, `.framework`, `.xcframework`, `.dSYM`, `.logicx`, `.pages`, ...), because removing a file inside one breaks it. Docker disk images (`Docker.raw`) are never listed. Searching `~/Library` or a system folder is refused.
+
+### `cmac agents`: background jobs
+
+```sh
+cmac agents               # every launch agent/daemon, who installed it, and whether it can still run
+cmac agents --apply       # move broken ones in ~/Library/LaunchAgents to the Trash
+```
+
+Lists `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons` with label, program, whether it starts at login or is kept alive, whether it is loaded (your user's jobs), the owning app (matched by bundle id like `uninstall`; `homebrew.mxcl.*` is Homebrew) and a status:
+- `ok`: the program exists.
+- `broken`: the plist is empty or unreadable, has no program, or the program no longer exists.
+- `unknown`: the program is on a volume that is not mounted, or the path is relative.
+
+Only **broken jobs in `~/Library/LaunchAgents`** can be removed; system jobs need admin rights and are never touched. Each one is checked again right before removing it. Removed jobs that are loaded stay loaded until you log out.
+
 ## JSON output
 
 Every command supports `--json`. The output carries a `schema_version` (currently `1`) and a `command` field; the shape only changes incompatibly when `schema_version` is bumped. Errors that did not stop the run (for example permission denied) are reported in `issues` with a `permission_denied` flag.
@@ -207,6 +244,8 @@ Every command supports `--json`. The output carries a `schema_version` (currentl
 cmac stats --json | jq '.categories[] | {id, risk, bytes}'
 cmac apps --json | jq '.apps[] | {name, bytes, leftover_bytes, last_active_unix}'
 ```
+
+`dupes --json` adds a `groups` array (`keep`, `copies`, `wasted_bytes`) and `agents --json` an `agents` array (`status`, `reason`, `scope`, `owner`, `loaded`, ...); both keep the `clean` shape for `items`/`results`. `large --json` uses `command: "large"`.
 
 `uninstall --json` has the same shape as `clean --json` (`command: "uninstall"`) plus an `app` object and a `running` flag; `uninstall --orphans --json` uses `command: "orphans"`.
 
@@ -217,7 +256,7 @@ A Cargo workspace using a hexagonal (ports and adapters) layout, so new frontend
 ```
 crates/
   cmac-core         domain types, ports (traits), use cases, rules catalog, safety
-  cmac-infra-macos  real adapters: std::fs, on-disk sizes, Trash, Info.plist, ps, Spotlight
+  cmac-infra-macos  real adapters: std::fs, on-disk sizes, Trash, Info.plist, ps, Spotlight, BLAKE3, launchctl
   cmac-api          serde DTOs and the versioned JSON contract
   cmac-cli          the `cmac` binary (clap, tables, progress)
 ```
@@ -226,8 +265,8 @@ Dependencies point inward: `cmac-cli -> cmac-core::app -> cmac-core::domain`. `c
 
 ### Safety
 
-- `scan`, `stats` and `apps` are read-only. `clean` and `uninstall` are dry runs unless `--apply` is given.
-- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via `app::apply_clean`, `app::apply_uninstall` and `app::apply_orphans`.
+- `scan`, `stats` and `apps` are read-only. `clean`, `uninstall`, `dupes`, `large` and `agents` are dry runs unless `--apply` is given.
+- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via the `app::apply_*` use cases.
 - Before touching each item, `apply_clean` re-checks the live disk and refuses anything that: is a protected path (`/System`, `/Applications`, `~`, `~/Library`, `~/Documents`, `~/.ssh`, ...), is not strictly inside your home or a `--projects` folder (no `..` traversal, no `/Users/me2` prefix tricks), is a category location itself, changed type since the plan, or is a mount point.
 - Symlinks are never followed: a symlinked location is skipped, a symlink inside a tree is removed as a link, and permanent deletion never reaches a link's target (tested).
 - Permanent deletion needs `--apply --permanent`, plus typing `delete` in a terminal (or `--yes`).
@@ -250,6 +289,8 @@ Conventions: code, comments and CLI output are in English. Use cases return data
 - Generic `build/` and `dist/` folders are not detected yet (too many false positives).
 - The age of Downloads files uses modification time, which can understate how old a download is if it was moved or edited.
 - `uninstall` does not remove system-wide files (they need admin rights), apps installed outside `/Applications` and `~/Applications`, or Apple apps. Apps whose `.app` is a symlink (Safari) are not listed.
+- `dupes` cannot tell APFS clones apart from real copies, so "wasted" is an upper bound.
+- Login items registered with Background Task Management (System Settings > General > Login Items) are not listed by `agents` (reading them needs admin rights).
 - LAST ACTIVE is an estimate: Spotlight often has no last-opened date, and data can change while an app is not in use (background helpers).
 
 ## License

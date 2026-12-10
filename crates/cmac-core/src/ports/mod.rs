@@ -2,6 +2,7 @@
 
 use crate::domain::{NodeKind, ScanIssue};
 use std::io;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -18,6 +19,8 @@ pub struct FsEntry {
     pub kind: NodeKind,
     /// Real size on disk (allocated blocks), not the apparent size.
     pub disk_size: u64,
+    /// Apparent length in bytes (`st_size`). Used to compare file contents.
+    pub len: u64,
     pub id: Option<FileId>,
     pub nlink: u64,
     pub modified: Option<SystemTime>,
@@ -62,6 +65,30 @@ pub trait AppInspector: Send + Sync {
     fn running_executables(&self) -> io::Result<Vec<PathBuf>>;
     /// When each app was last opened (Spotlight). Best effort: `None` when unknown.
     fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>>;
+}
+
+/// Reads file contents to compare them (duplicate detection). Read-only.
+pub trait ContentHasher: Send + Sync {
+    /// Hash of the first and last `chunk` bytes (the whole file if it is smaller than 2 * chunk).
+    fn hash_ends(&self, path: &Path, chunk: u64) -> io::Result<[u8; 32]>;
+    fn hash_full(&self, path: &Path) -> io::Result<[u8; 32]>;
+}
+
+/// The parts of a launchd job plist cmac cares about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchJob {
+    pub label: Option<String>,
+    /// `Program`, else the first element of `ProgramArguments`.
+    pub program: Option<PathBuf>,
+    pub run_at_load: bool,
+    /// `KeepAlive` is true or a dictionary of conditions.
+    pub keep_alive: bool,
+}
+
+pub trait LaunchInspector: Send + Sync {
+    fn read_job(&self, plist: &Path) -> io::Result<LaunchJob>;
+    /// Labels loaded in the current user's launchd domain.
+    fn loaded_labels(&self) -> io::Result<HashSet<String>>;
 }
 
 /// Progress receiver; each frontend renders it its own way.

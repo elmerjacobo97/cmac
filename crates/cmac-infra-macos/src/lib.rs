@@ -2,10 +2,14 @@
 
 mod apps;
 mod fs;
+mod hash;
+mod launch;
 mod trash;
 
 pub use apps::MacAppInspector;
 pub use fs::StdFileSystem;
+pub use hash::Blake3Hasher;
+pub use launch::MacLaunchInspector;
 pub use trash::MacTrasher;
 
 /// Directories that only duplicate data already reachable through firmlinks
