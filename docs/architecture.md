@@ -49,7 +49,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 ## Phase 4 notes
 - `AppInspector` port: `read_bundle` (Info.plist via the `plist` crate, XML or binary), `running_executables` (`ps -axo comm=`), `last_used` (one batched `mdls` call). `FakeAppInspector` for tests.
 - `rules::apps` is data: leftover locations (each a `Category`, `by_name` where folders may be named after the app), system locations (report only), generic names, app dirs.
-- Matching (`app/apps.rs`): strip `.plist`/`.savedState`/`.binarycookies`, a 10-char team prefix and `group.`/`groups.`/`systemgroup.`; claim when equal to the bundle id or followed by `.`; most specific installed bundle id wins; names only in `by_name` locations.
+- Matching (`app/apps/matching.rs`): strip `.plist`/`.savedState`/`.binarycookies`, a 10-char team prefix and `group.`/`groups.`/`systemgroup.`; claim when equal to the bundle id or followed by `.`; most specific installed bundle id wins; names only in `by_name` locations.
 - Uninstall reuses `CleanPlan`/`PlanItem`/`CleanReport`, so rendering and the JSON shape are shared with `clean`. Bundle first; a failed bundle keeps the leftovers.
 - `app/guard.rs` holds the live checks (exists, same kind, not a mount point) and the dispose step shared by all apply use cases.
 - Apply re-validates the app record (still in an app dir, same bundle id, not Apple, not running) and each leftover (direct child of a known location, inside home, still named after the app).
@@ -102,5 +102,5 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `volumes_of` (infra, `df -kP`) measures the volumes holding the plan's items before and after apply; the CLI prints it and `--json` adds `volumes`. No port: core has no logic that depends on it.
 
 ## Interactive picker
-- `cmac-cli/src/picker.rs` (ratatui) only returns which rows were ticked. `uninstall -i` narrows the `UninstallPlan`s to them and goes through the same confirmation and `apply_uninstall` as `--apply`.
+- `cmac-cli/src/picker/` (ratatui) only returns which rows were ticked. `uninstall -i` narrows the `UninstallPlan`s to them and goes through the same confirmation and `apply_uninstall` as `--apply`.
 - `uninstall_blocks` (core) tells a frontend up front which apps cannot be uninstalled; plan and apply still enforce it.

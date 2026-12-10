@@ -1,0 +1,163 @@
+//! Plans and results of the commands that remove things.
+
+use cmac_api::VolumeDto;
+use cmac_core::app::IGNORED_REASON;
+use cmac_core::domain::{CleanPlan, CleanReport, Disposal, DupesPlan, Outcome, Size};
+use comfy_table::{Attribute, Cell, CellAlignment, Color};
+use std::path::Path;
+
+use super::*;
+
+pub fn clean_plan(plan: &CleanPlan, verbose: bool) {
+    println!();
+    if plan.items.is_empty() {
+        println!(" Nothing to clean with this selection.");
+    } else {
+        // One line per category...
+        let mut per: Vec<(cmac_core::domain::Category, usize, u64)> = Vec::new();
+        for i in &plan.items {
+            match per.iter_mut().find(|p| p.0.id == i.category.id) {
+                Some(p) => {
+                    p.1 += 1;
+                    p.2 += i.size;
+                }
+                None => per.push((i.category, 1, i.size)),
+            }
+        }
+        per.sort_by(|a, b| b.2.cmp(&a.2));
+        let mut t = table();
+        t.set_header(vec![
+            header("SIZE", CellAlignment::Right),
+            header("ITEMS", CellAlignment::Right),
+            header("RISK", CellAlignment::Left),
+            header("CATEGORY", CellAlignment::Left),
+        ]);
+        for (c, n, size) in &per {
+            let color = risk_color(c.risk);
+            t.add_row(vec![
+                size_cell(*size),
+                Cell::new(n).set_alignment(CellAlignment::Right),
+                Cell::new(format!("● {}", c.risk.as_str())).fg(color),
+                Cell::new(c.name).add_attribute(Attribute::Bold),
+            ]);
+        }
+        println!("{t}");
+
+        // ...then the individual items, biggest first.
+        let limit = if verbose { plan.items.len() } else { 15 };
+        let mut t = table();
+        t.set_header(vec![
+            header("SIZE", CellAlignment::Right),
+            header("ID", CellAlignment::Left),
+            header("ITEM", CellAlignment::Left),
+        ]);
+        for i in plan.items.iter().take(limit) {
+            t.add_row(vec![
+                size_cell(i.size),
+                Cell::new(&i.id).add_attribute(Attribute::Dim),
+                Cell::new(display_name(&i.path)),
+            ]);
+        }
+        println!("\n{t}");
+        if plan.items.len() > limit {
+            println!(" ... and {} more (use -v or --json to list them all)", plan.items.len() - limit);
+        }
+        println!("\n Total: {} in {} items", Size(plan.total()), plan.items.len());
+    }
+    for s in &plan.skipped {
+        println!(" ⚠ skipped {}: {}", s.what, s.reason);
+    }
+}
+
+pub fn clean_report(r: &CleanReport) {
+    let done = r.count(|o| *o == Outcome::Done);
+    let skipped: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Skipped(_))).collect();
+    let failed: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Failed(_))).collect();
+
+    println!();
+    let line = match r.disposal {
+        Disposal::Trash => format!(
+            "✔ Moved {done} items ({}) to the Trash. Empty the Trash to reclaim the space.",
+            Size(r.done_bytes())
+        ),
+        Disposal::Permanent => format!("✔ Permanently deleted {done} items ({}).", Size(r.done_bytes())),
+    };
+    let mut ok = table();
+    ok.add_row(vec![Cell::new(line).add_attribute(Attribute::Bold).fg(Color::Green)]);
+    println!("{ok}");
+
+    for (label, list) in [("skipped", &skipped), ("failed", &failed)] {
+        if list.is_empty() {
+            continue;
+        }
+        let mut t = table();
+        t.set_header(vec![Cell::new(format!("⚠ {} {label}", list.len())).fg(Color::Yellow).add_attribute(Attribute::Bold)]);
+        for o in list.iter().take(10) {
+            let why = match &o.outcome {
+                Outcome::Skipped(m) | Outcome::Failed(m) => m,
+                Outcome::Done => continue,
+            };
+            t.add_row(vec![format!("{}: {why}", display_name(&o.item.path))]);
+        }
+        println!("\n{t}");
+    }
+}
+
+pub fn dupes(dp: &DupesPlan, verbose: bool) {
+    println!();
+    for s in dp.plan.skipped.iter().filter(|s| s.reason == IGNORED_REASON) {
+        println!(" ⚠ skipped {}: {}", s.what, s.reason);
+    }
+    if dp.groups.is_empty() {
+        println!(" No duplicates found.");
+        return;
+    }
+    let limit = if verbose { dp.groups.len() } else { 15 };
+    let mut t = table();
+    t.set_header(vec![
+        header("WASTED", CellAlignment::Right),
+        header("ID", CellAlignment::Left),
+        header("FILES", CellAlignment::Left),
+    ]);
+    for g in dp.groups.iter().take(limit) {
+        t.add_row(vec![
+            size_cell(g.wasted()),
+            Cell::new(format!("{} × {}", g.copies.len() + 1, Size(g.size))).add_attribute(Attribute::Dim),
+            Cell::new(format!("✔ keep  {}", display_name(&g.keep))).fg(Color::Green),
+        ]);
+        let ids: std::collections::HashMap<&Path, &str> =
+            dp.plan.items.iter().map(|i| (i.path.as_path(), i.id.as_str())).collect();
+        for c in &g.copies {
+            t.add_row(vec![
+                Cell::new(""),
+                Cell::new(ids.get(c.as_path()).copied().unwrap_or("")).add_attribute(Attribute::Dim),
+                Cell::new(format!("✗ copy  {}", display_name(c))),
+            ]);
+        }
+    }
+    println!("{t}");
+    if dp.groups.len() > limit {
+        println!(" ... and {} more groups (use -v or --json to list them all)", dp.groups.len() - limit);
+    }
+    println!(
+        "\n Total: {} in {} extra copies ({} groups). One copy of each file is always kept.",
+        Size(dp.plan.total()),
+        dp.plan.items.len(),
+        dp.groups.len()
+    );
+    println!(" APFS copies made with Finder may share space, so the real gain can be smaller.");
+}
+
+/// "Free space on /: 12.6 GB (+1.2 GB)". Moving to the Trash frees nothing, so no gain is shown then.
+pub fn free_space(volumes: &[VolumeDto], disposal: Disposal) {
+    for v in volumes {
+        let name = if v.mount == "/System/Volumes/Data" { "this Mac" } else { &v.mount };
+        let gain = v.free_bytes_after.saturating_sub(v.free_bytes_before);
+        let change = match disposal {
+            Disposal::Permanent if gain > 0 => format!(" (+{})", Size(gain)),
+            Disposal::Permanent => String::new(),
+            Disposal::Trash => " (unchanged until you empty the Trash)".into(),
+        };
+        println!(" Free space on {name}: {}{change}", Size(v.free_bytes_after));
+    }
+}

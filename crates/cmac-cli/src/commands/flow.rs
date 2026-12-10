@@ -1,0 +1,104 @@
+//! The dry run / confirm / apply sequence shared by every command that removes things.
+
+use anyhow::{Result, bail};
+use cmac_api::{CleanOutput, VolumeDto};
+use cmac_core::app::record_history;
+use cmac_core::domain::{CleanPlan, CleanReport, Disposal, Size};
+use cmac_infra_macos::{FileHistory, volumes_of};
+use std::io::IsTerminal;
+use std::time::SystemTime;
+
+use crate::cli::ApplyArgs;
+use crate::{confirm, render};
+
+use super::*;
+
+/// Dry run, or confirm and apply. Shared by every command that removes things.
+/// Returns the report when something was applied.
+pub(super) fn run_flow(
+    command: &str,
+    a: &ApplyArgs,
+    plan: &CleanPlan,
+    show_plan: &dyn Fn(bool),
+    output: &dyn Fn(Option<&CleanReport>) -> CleanOutput,
+    apply: &dyn Fn(Disposal) -> CleanReport,
+) -> Result<Option<CleanReport>> {
+    let print_json = |o: CleanOutput| -> Result<()> {
+        println!("{}", serde_json::to_string_pretty(&o)?);
+        Ok(())
+    };
+    let disposal = disposal(a);
+
+    if !a.apply {
+        if a.json {
+            print_json(output(None))?;
+        } else {
+            show_plan(a.verbose);
+            if !plan.items.is_empty() {
+                println!("\n Dry run: nothing was changed. Re-run with --apply to move these items to the Trash.");
+            }
+        }
+        return Ok(None);
+    }
+
+    if plan.items.is_empty() {
+        if a.json {
+            print_json(output(Some(&CleanReport { disposal, outcomes: Vec::new() })))?;
+        } else {
+            show_plan(false);
+        }
+        return Ok(None);
+    }
+
+    if !a.yes {
+        if a.json {
+            bail!("--json with --apply needs --yes (a prompt would corrupt the JSON output)");
+        }
+        if !std::io::stdin().is_terminal() {
+            bail!("not running in a terminal: pass --yes to confirm non-interactively");
+        }
+    }
+    if !a.json {
+        show_plan(a.verbose);
+    }
+    if !a.yes {
+        let (n, size) = (plan.items.len(), Size(plan.total()));
+        let ok = match disposal {
+            Disposal::Trash => confirm::yes_no(&format!("\n Move {n} items ({size}) to the Trash?")),
+            Disposal::Permanent => {
+                confirm::typed(&format!("\n PERMANENTLY delete {n} items ({size}). This cannot be undone."), "delete")
+            }
+        };
+        if !ok {
+            println!(" Cancelled. Nothing was changed.");
+            return Ok(None);
+        }
+    }
+
+    let paths: Vec<&std::path::Path> = plan.items.iter().map(|i| i.path.as_path()).collect();
+    let before = volumes_of(&paths);
+    let report = apply(disposal);
+    // The items are gone now, so measure again by mount point.
+    let after = volumes_of(&before.iter().map(|v| v.mount.as_str()).collect::<Vec<_>>());
+    let volumes: Vec<VolumeDto> = before
+        .iter()
+        .filter_map(|b| {
+            let a = after.iter().find(|a| a.mount == b.mount)?;
+            Some(VolumeDto { mount: b.mount.clone(), free_bytes_before: b.free_bytes, free_bytes_after: a.free_bytes })
+        })
+        .collect();
+    // The items are already gone: a history that cannot be written is a warning, not a failure.
+    let log = FileHistory::in_home(&home()?);
+    if let Err(e) = record_history(&log, command, &report, SystemTime::now()) {
+        eprintln!("warning: could not write the history to {}: {e}", log.path().display());
+    }
+    if a.json {
+        let mut out = output(Some(&report));
+        out.volumes = Some(volumes);
+        print_json(out)?;
+    } else {
+        render::clean_report(&report);
+        render::free_space(&volumes, report.disposal);
+    }
+    Ok(Some(report))
+}
