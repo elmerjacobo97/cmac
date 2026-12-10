@@ -52,7 +52,7 @@ A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api an
 
 ## Agent skill and distribution
 
-- `skills/cmac/SKILL.md` and `references/json.md` are embedded with `include_str!`. `cmac skill install` writes them to `~/.claude/skills/cmac` (`--dir` overrides). The skill can also be installed with `npx skills add elmerjacobo97/cmac`. If the skill mentions a command or flag, that command or flag must exist.
+- `skills/cmac/SKILL.md` and `references/json.md` are embedded with `include_str!`. `cmac skill install` writes them to `~/.claude/skills/cmac` (`--dir` overrides). The skill can also be installed with `npx skills add elmerjacobo97/cmac`. The repo is also a Claude Code plugin (`.claude-plugin/`, checked with `claude plugin validate .`); it has no `version` on purpose, so users follow `main`. `llms.txt` points agents at the same docs. If the skill or `llms.txt` mentions a command or flag, that command or flag must exist.
 - Releases happen on a `v*` tag; see `docs/releasing.md`. The tag must match the workspace `version`. CI builds `aarch64-` and `x86_64-apple-darwin` tarballs plus `SHA256SUMS`.
   - `install.sh` is the curl installer. It verifies checksums and never uses sudo.
   - The Homebrew tap (`elmerjacobo97/homebrew-tap`) is updated by hand with `scripts/update-formula.sh`.

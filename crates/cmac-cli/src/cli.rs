@@ -31,6 +31,10 @@ pub enum Command {
     Large(LargeArgs),
     /// List background launch agents/daemons and remove broken ones (dry run unless --apply)
     Agents(AgentsArgs),
+    /// Print a shell completion script (zsh, bash, fish, ...)
+    Completion {
+        shell: clap_complete::Shell,
+    },
     /// Install or print the AI agent skill that teaches an agent to use cmac safely
     Skill {
         #[command(subcommand)]
@@ -262,5 +266,12 @@ mod tests {
         assert!(!parses("cmac uninstall slack -i --ids c-1"));
         assert!(!parses("cmac uninstall"));
         assert!(!parses("cmac uninstall slack --permanent"));
+    }
+
+    #[test]
+    fn completion_takes_a_known_shell() {
+        assert!(parses("cmac completion zsh"));
+        assert!(!parses("cmac completion tcsh"));
+        assert!(!parses("cmac completion"));
     }
 }

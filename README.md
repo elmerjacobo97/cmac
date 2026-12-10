@@ -56,6 +56,14 @@ The script downloads a prebuilt binary for your Mac (Apple Silicon or Intel), ch
 
 </details>
 
+**Tab completion** (zsh; Homebrew sets it up for you)
+
+```bash
+echo 'source <(cmac completion zsh)' >> ~/.zshrc   # needs compinit, as set up by Oh My Zsh and most configs
+```
+
+`cmac completion bash` and `cmac completion fish` work too.
+
 **Run**
 
 ```bash
@@ -282,6 +290,14 @@ Already using the [skills CLI](https://github.com/vercel-labs/skills)? It instal
 npx skills add elmerjacobo97/cmac
 ```
 
+In Claude Code you can also install it as a plugin, by typing:
+
+```text
+/plugin install cmac --marketplace elmerjacobo97/cmac
+```
+
+Use one way or the other, not both, or the skill is listed twice.
+
 The skill only drives the `cmac` binary, so install cmac itself first (Homebrew or the script above). `cmac skill install` needs no Node and always matches your installed version.
 
 Then ask your agent something like *"free up space on my Mac"* or *"uninstall Zoom completely"*. The skill source lives in [skills/cmac](skills/cmac).
@@ -335,4 +351,4 @@ cargo run -p cmac-cli -- stats
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Security problems: see [SECURITY.md](SECURITY.md).

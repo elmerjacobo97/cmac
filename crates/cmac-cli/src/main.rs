@@ -31,6 +31,7 @@ fn main() -> Result<()> {
         Command::Installer(args) => run_installer(args)?,
         Command::History(args) => run_history(args)?,
         Command::Skill { action } => run_skill(action)?,
+        Command::Completion { shell } => run_completion(shell)?,
     }
     Ok(())
 }

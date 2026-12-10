@@ -1,0 +1,6 @@
+{
+  "name": "cmac",
+  "description": "The cmac skill for Claude Code",
+  "owner": { "name": "Elmer Jacobo" },
+  "plugins": [{ "name": "cmac", "source": "./" }]
+}

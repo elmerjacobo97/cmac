@@ -4,6 +4,7 @@ mod flow;
 mod pick;
 mod inspect;
 mod clean;
+mod completion;
 mod uninstall;
 mod uninstall_pick;
 mod files;
@@ -12,6 +13,7 @@ mod skill_cmd;
 
 pub use agents::run_agents;
 pub use clean::run_clean;
+pub use completion::run_completion;
 pub use files::{run_dupes, run_installer, run_large};
 pub use inspect::{run_apps, run_history, run_scan, run_stats};
 pub use skill_cmd::run_skill;

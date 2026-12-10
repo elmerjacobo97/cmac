@@ -16,6 +16,7 @@ class Cmac < Formula
 
   def install
     bin.install "cmac"
+    generate_completions_from_executable(bin/"cmac", "completion")
   end
 
   def caveats

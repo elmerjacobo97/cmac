@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
 cmac-api = { version = "0.2.1", path = "../cmac-api" }
 cmac-core = { version = "0.2.1", path = "../cmac-core" }
 cmac-infra-macos = { version = "0.2.1", path = "../cmac-infra-macos" }
