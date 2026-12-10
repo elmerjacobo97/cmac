@@ -5,13 +5,14 @@
 //! a protected path.
 
 use super::guard::{check_live, dispose};
+use super::live::Liveness;
 use super::projects::find_artifacts;
 use super::scan::{ScanOptions, scan};
 use crate::domain::{
     Category, CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, NodeKind, Outcome, PlanItem, Risk,
     Skipped,
 };
-use crate::ports::{FileSystem, FsEntry, ProgressSink, Trasher};
+use crate::ports::{AppInspector, FileSystem, FsEntry, ProgressSink, Trasher};
 use crate::rules::{Rule, projects};
 use crate::safety::{is_protected, is_within_allowed_roots};
 use rayon::prelude::*;
@@ -81,6 +82,7 @@ pub fn item_id(path: &Path) -> String {
 
 pub fn plan_clean(
     fs: &dyn FileSystem,
+    inspector: &dyn AppInspector,
     home: &Path,
     rules: &[Rule],
     sel: &Selection,
@@ -187,6 +189,16 @@ pub fn plan_clean(
         items.retain(|i| ids.contains(&i.id));
     }
 
+    // ---- 6. leave out what is in use (open files, or the owning app is running)
+    let live = Liveness::probe(fs, inspector, home, &items);
+    items.retain(|i| match live.check(&i.path) {
+        Ok(()) => true,
+        Err(reason) => {
+            plan.skipped.push(Skipped { what: i.path.display().to_string(), reason });
+            false
+        }
+    });
+
     plan.items = items;
     Ok(plan)
 }
@@ -259,7 +271,14 @@ fn newest_mtime(fs: &dyn FileSystem, e: &FsEntry) -> Option<SystemTime> {
 }
 
 /// Checks that make `apply_clean` safe even if the plan is stale or tampered with.
-fn check_item(fs: &dyn FileSystem, home: &Path, roots: &[PathBuf], rules: &[Rule], item: &PlanItem) -> Result<(), String> {
+fn check_item(
+    fs: &dyn FileSystem,
+    live: &Liveness,
+    home: &Path,
+    roots: &[PathBuf],
+    rules: &[Rule],
+    item: &PlanItem,
+) -> Result<(), String> {
     if is_protected(&item.path, home) {
         return Err("protected path".into());
     }
@@ -270,11 +289,13 @@ fn check_item(fs: &dyn FileSystem, home: &Path, roots: &[PathBuf], rules: &[Rule
         return Err("is a category location itself; only its contents may be removed".into());
     }
     check_live(fs, item)?;
-    Ok(())
+    live.check(&item.path)
 }
 
+#[allow(clippy::too_many_arguments)] // the ports plus the plan inputs; a struct would only rename them
 pub fn apply_clean(
     fs: &dyn FileSystem,
+    inspector: &dyn AppInspector,
     trasher: &dyn Trasher,
     home: &Path,
     project_roots: &[PathBuf],
@@ -284,12 +305,14 @@ pub fn apply_clean(
 ) -> CleanReport {
     let mut roots = vec![home.to_path_buf()];
     roots.extend(project_roots.iter().cloned());
+    // Probed right before acting: an app launched since the dry run still blocks its cache.
+    let live = Liveness::probe(fs, inspector, home, &plan.items);
 
     let outcomes = plan
         .items
         .iter()
         .map(|item| {
-            let outcome = match check_item(fs, home, &roots, rules, item) {
+            let outcome = match check_item(fs, &live, home, &roots, rules, item) {
                 Err(why) => Outcome::Skipped(why),
                 Ok(()) => dispose(trasher, item, disposal),
             };
@@ -304,7 +327,7 @@ mod tests {
     use super::*;
     use crate::ports::NoProgress;
     use crate::rules::CATALOG;
-    use crate::testing::{FakeFileSystem, FakeTrasher};
+    use crate::testing::{FakeAppInspector, FakeFileSystem, FakeTrasher};
     use std::time::UNIX_EPOCH;
 
     const HOME: &str = "/Users/me";
@@ -325,7 +348,7 @@ mod tests {
     }
 
     fn plan(fs: &FakeFileSystem, s: &Selection) -> Result<CleanPlan, CleanError> {
-        plan_clean(fs, Path::new(HOME), CATALOG, s, &NoProgress)
+        plan_clean(fs, &FakeAppInspector::default(), Path::new(HOME), CATALOG, s, &NoProgress)
     }
 
     fn base() -> FakeFileSystem {
@@ -474,7 +497,7 @@ mod tests {
     // ---------------- apply ----------------
 
     fn apply(fs: &FakeFileSystem, t: &FakeTrasher, plan: &CleanPlan, d: Disposal) -> CleanReport {
-        apply_clean(fs, t, Path::new(HOME), &[], CATALOG, plan, d)
+        apply_clean(fs, &FakeAppInspector::default(), t, Path::new(HOME), &[], CATALOG, plan, d)
     }
 
     #[test]
@@ -560,10 +583,94 @@ mod tests {
         let p = plan(&fs, &s).unwrap();
         let t = FakeTrasher::default();
         // Without passing /work as an allowed root, the item is refused.
-        let r = apply_clean(&fs, &t, Path::new(HOME), &[], CATALOG, &p, Disposal::Trash);
+        let r = apply_clean(&fs, &FakeAppInspector::default(), &t, Path::new(HOME), &[], CATALOG, &p, Disposal::Trash);
         assert!(r.outcomes.iter().any(|o| o.item.path.starts_with("/work") && matches!(o.outcome, Outcome::Skipped(_))));
         let t = FakeTrasher::default();
-        apply_clean(&fs, &t, Path::new(HOME), &["/work".into()], CATALOG, &p, Disposal::Trash);
+        apply_clean(&fs, &FakeAppInspector::default(), &t, Path::new(HOME), &["/work".into()], CATALOG, &p, Disposal::Trash);
         assert!(t.trashed().iter().any(|p| p.starts_with("/work/app/node_modules")));
+    }
+
+    // ---------------- in use ----------------
+
+    /// `base()` plus an installed app `A.app` (com.app.a) whose cache is `Caches/com.app.a`.
+    fn with_app() -> (FakeFileSystem, FakeAppInspector) {
+        let mut fs = base();
+        fs.dir("/Applications", 0);
+        fs.dir("/Applications/A.app", 0);
+        let mut ins = FakeAppInspector::default();
+        ins.app("/Applications/A.app", "com.app.a", Some("App A"));
+        (fs, ins)
+    }
+
+    fn names(p: &CleanPlan) -> Vec<String> {
+        p.items.iter().map(|i| i.path.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    }
+
+    fn plan_with(fs: &FakeFileSystem, ins: &FakeAppInspector, s: &Selection) -> CleanPlan {
+        plan_clean(fs, ins, Path::new(HOME), CATALOG, s, &NoProgress).unwrap()
+    }
+
+    #[test]
+    fn cache_of_a_running_app_is_skipped() {
+        let (fs, ins) = with_app();
+        assert_eq!(names(&plan_with(&fs, &ins, &sel())), ["com.app.a", "com.app.b"]);
+        ins.run("/Applications/A.app/Contents/MacOS/A");
+        let p = plan_with(&fs, &ins, &sel());
+        assert_eq!(names(&p), ["com.app.b"]);
+        assert!(p.skipped.iter().any(|s| s.what.ends_with("com.app.a") && s.reason == "App A is running; quit it first"));
+    }
+
+    #[test]
+    fn helper_caches_follow_their_app_and_by_name_matches() {
+        let (mut fs, mut ins) = with_app();
+        fs.dir("/Users/me/Library/Caches/com.app.a.helper", 0);
+        fs.file("/Users/me/Library/Caches/com.app.a.helper/x", 1_000);
+        fs.dir("/Users/me/Library/Caches/Firefox", 0);
+        fs.file("/Users/me/Library/Caches/Firefox/x", 1_000);
+        fs.dir("/Applications/Firefox.app", 0);
+        ins.app("/Applications/Firefox.app", "org.mozilla.firefox", Some("Firefox"));
+        ins.run("/Applications/A.app/Contents/MacOS/A");
+        ins.run("/Applications/Firefox.app/Contents/MacOS/firefox");
+        assert_eq!(names(&plan_with(&fs, &ins, &sel())), ["com.app.b"]);
+    }
+
+    #[test]
+    fn open_files_block_any_item() {
+        let (fs, ins) = with_app();
+        ins.open("helperd", "/Users/me/Library/Caches/com.app.b/data.sqlite-wal");
+        let p = plan_with(&fs, &ins, &sel());
+        assert_eq!(names(&p), ["com.app.a"]);
+        let reason = &p.skipped.iter().find(|s| s.what.ends_with("com.app.b")).unwrap().reason;
+        assert_eq!(reason, "in use: helperd has data.sqlite-wal open");
+    }
+
+    #[test]
+    fn unknown_counts_as_in_use() {
+        let (fs, ins) = with_app();
+        ins.blind();
+        let p = plan_with(&fs, &ins, &sel());
+        assert!(p.items.is_empty());
+        assert!(p.skipped.iter().all(|s| s.reason.starts_with("cannot tell")));
+    }
+
+    #[test]
+    fn explicit_id_of_an_item_in_use_is_skipped_not_an_error() {
+        let (fs, ins) = with_app();
+        let id = item_id(Path::new("/Users/me/Library/Caches/com.app.a"));
+        ins.run("/Applications/A.app/Contents/MacOS/A");
+        let p = plan_with(&fs, &ins, &Selection { ids: Some(vec![id]), ..sel() });
+        assert!(p.items.is_empty());
+        assert_eq!(p.skipped.len(), 1);
+    }
+
+    #[test]
+    fn app_launched_after_the_dry_run_blocks_apply() {
+        let (fs, ins) = with_app();
+        let p = plan_with(&fs, &ins, &sel());
+        ins.run("/Applications/A.app/Contents/MacOS/A");
+        let t = FakeTrasher::default();
+        let r = apply_clean(&fs, &ins, &t, Path::new(HOME), &[], CATALOG, &p, Disposal::Trash);
+        assert_eq!(t.trashed(), vec![PathBuf::from("/Users/me/Library/Caches/com.app.b")]);
+        assert!(r.outcomes.iter().any(|o| matches!(&o.outcome, Outcome::Skipped(m) if m.contains("running"))));
     }
 }

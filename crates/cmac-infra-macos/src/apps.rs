@@ -1,4 +1,4 @@
-use cmac_core::ports::{AppInspector, BundleInfo};
+use cmac_core::ports::{AppInspector, BundleInfo, OpenFile};
 use plist::Value;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Reads app bundles with the `plist` crate (XML and binary), lists running
-/// processes with `ps` and asks Spotlight (`mdls`) when apps were last opened.
+/// processes with `ps`, open files with `lsof`, and asks Spotlight (`mdls`) when apps were last opened.
 pub struct MacAppInspector;
 
 impl AppInspector for MacAppInspector {
@@ -30,6 +30,22 @@ impl AppInspector for MacAppInspector {
         Ok(parse_ps(&String::from_utf8_lossy(&out.stdout)))
     }
 
+    fn open_files(&self) -> io::Result<Vec<OpenFile>> {
+        // Only this user's processes; -w hides warnings about unreachable mounts.
+        let uid = Command::new("/usr/bin/id").arg("-u").output()?;
+        let uid = String::from_utf8_lossy(&uid.stdout).trim().to_string();
+        if uid.is_empty() {
+            return Err(io::Error::other("cannot read the user id"));
+        }
+        let out = Command::new("/usr/sbin/lsof").args(["-nPw", "-Fcn", "-u", &uid]).output()?;
+        // lsof exits 1 when part of the listing failed; trust it only if it printed files.
+        let files = parse_lsof(&String::from_utf8_lossy(&out.stdout));
+        if files.is_empty() {
+            return Err(io::Error::other(format!("lsof listed no open files ({})", out.status)));
+        }
+        Ok(files)
+    }
+
     fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>> {
         if apps.is_empty() {
             return Vec::new();
@@ -50,6 +66,22 @@ impl AppInspector for MacAppInspector {
 
 fn parse_ps(out: &str) -> Vec<PathBuf> {
     out.lines().map(str::trim).filter(|l| l.starts_with('/')).map(PathBuf::from).collect()
+}
+
+/// `lsof -Fcn` prints one field per line: `p<pid>`, then `c<command>`, then `f<fd>`/`n<name>` per file.
+fn parse_lsof(out: &str) -> Vec<OpenFile> {
+    let mut process = String::new();
+    let mut files = Vec::new();
+    for line in out.lines() {
+        if let Some(c) = line.strip_prefix('c') {
+            process = c.to_string();
+        } else if let Some(n) = line.strip_prefix('n')
+            && n.starts_with('/')
+        {
+            files.push(OpenFile { process: process.clone(), path: PathBuf::from(n) });
+        }
+    }
+    files
 }
 
 /// Parses `2026-11-30 16:11:46 +0000` (what `mdls` prints).
@@ -130,6 +162,20 @@ mod tests {
         assert_eq!(t, shifted);
         assert_eq!(parse_mdls_date("(null)"), None);
         assert_eq!(parse_mdls_date(""), None);
+    }
+
+    #[test]
+    fn parses_lsof_names() {
+        let out = "p42\ncRaycast\nfcwd\nn/Users/me\nf4\nnlocalhost:443\np43\ncsome helper\nf3\nn/Users/me/Library/Caches/a b/db\n";
+        let f = |process: &str, path: &str| OpenFile { process: process.into(), path: path.into() };
+        assert_eq!(parse_lsof(out), vec![f("Raycast", "/Users/me"), f("some helper", "/Users/me/Library/Caches/a b/db")]);
+    }
+
+    #[test]
+    fn open_files_include_this_test_binary() {
+        let exe = std::env::current_exe().unwrap();
+        let files = MacAppInspector.open_files().unwrap();
+        assert!(files.iter().any(|f| f.path == exe || f.path.file_name() == exe.file_name()), "{exe:?} not in lsof output");
     }
 
     #[test]

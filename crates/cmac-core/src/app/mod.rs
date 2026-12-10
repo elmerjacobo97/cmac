@@ -6,6 +6,7 @@ mod clean;
 mod dupes;
 mod guard;
 mod large;
+mod live;
 mod projects;
 mod scan;
 mod stats;

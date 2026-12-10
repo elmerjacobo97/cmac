@@ -17,7 +17,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 4. **Always pass `--json`** and read the output; never parse the human tables.
 5. **`review` items need item-by-item approval**: Downloads, `~/.cache`, name-matched app leftovers, orphans, duplicates, large files. `safe` items (caches, logs, build output) may be proposed as one batch.
 6. If an uninstall plan says `"running": true`, ask the user to quit the app first; cmac refuses anyway.
-7. Do not work around a refusal (unknown id, protected path, app running). Explain it to the user.
+7. Do not work around a refusal (unknown id, protected path, app running, item in use). `clean` lists items that are in use under `skipped` (for example `"in use: Raycast has async.log open"`); tell the user which app to quit if they want that space back. Explain it to the user.
 
 ## Workflow
 

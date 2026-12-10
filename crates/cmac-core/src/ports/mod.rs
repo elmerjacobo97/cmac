@@ -58,11 +58,21 @@ pub struct BundleInfo {
     pub version: Option<String>,
 }
 
+/// A file held open by a process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenFile {
+    /// Process (command) name.
+    pub process: String,
+    pub path: PathBuf,
+}
+
 /// Read-only questions about installed apps.
 pub trait AppInspector: Send + Sync {
     fn read_bundle(&self, app: &Path) -> io::Result<BundleInfo>;
     /// Absolute paths of the executables of running processes.
     fn running_executables(&self) -> io::Result<Vec<PathBuf>>;
+    /// Files the current user's processes have open (`lsof`).
+    fn open_files(&self) -> io::Result<Vec<OpenFile>>;
     /// When each app was last opened (Spotlight). Best effort: `None` when unknown.
     fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>>;
 }

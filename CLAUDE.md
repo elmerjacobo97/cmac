@@ -26,7 +26,7 @@ Try changes against the real disk with dry runs only (no `--apply`). If you have
   - `app/`: use cases (scan, stats, clean, apps/uninstall/orphans, dupes, large, agents).
   - `safety.rs`: `is_protected`.
   - `testing.rs`: fakes for every port. Use-case tests use them and never touch the real disk.
-- `cmac-infra-macos`: the real adapters (std::fs with `st_blocks*512` sizes, Trash, `plist` crate, `ps`, `mdls`, `launchctl`, BLAKE3). Its tests do touch a real temp disk.
+- `cmac-infra-macos`: the real adapters (std::fs with `st_blocks*512` sizes, Trash, `plist` crate, `ps`, `lsof`, `mdls`, `launchctl`, BLAKE3). Its tests do touch a real temp disk.
 - `cmac-api`: serde DTOs plus `SCHEMA_VERSION`. This is the single JSON contract shared by the CLI `--json`, the agent skill, and future MCP and GUI frontends. Changing a DTO shape means updating `skills/cmac/references/json.md`.
 - `cmac-cli`: clap definitions (`cli.rs`), wiring and command handlers (`main.rs`), terminal output (`render.rs`), confirmation (`confirm.rs`), and the embedded skill (`skill.rs`).
 
@@ -35,7 +35,7 @@ A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api an
 ### Removal model (applies to every command that deletes)
 
 1. **Plan, then apply.** Each command has a `plan_*` use case that only reads and returns a `CleanPlan` of `PlanItem`s, and an `apply_*` use case that returns a `CleanReport`. Only the apply functions call the `Trasher` port.
-2. **No plan file is stored.** Item ids are deterministic: `c-` plus 10 hex chars of FNV-1a(path). Apply re-plans against the live disk, filters by `--ids`, and re-validates every item. The shared checks live in `app/guard.rs` (`check_live`: exists, same kind, not a mount point; `dispose`). Each use case adds its own checks, for example: the app is not running and keeps the same bundle id; a duplicate's kept copy is re-hashed; an agent's plist is re-read.
+2. **No plan file is stored.** Item ids are deterministic: `c-` plus 10 hex chars of FNV-1a(path). Apply re-plans against the live disk, filters by `--ids`, and re-validates every item. The shared checks live in `app/guard.rs` (`check_live`: exists, same kind, not a mount point; `dispose`). Each use case adds its own checks, for example: the app is not running and keeps the same bundle id; a duplicate's kept copy is re-hashed; an agent's plist is re-read; `clean` skips items in use (`app/live.rs`: open files via `lsof`, or the owning app running), and an unknown answer counts as in use.
 3. **Safety lives in core, never in a frontend.** Removed items go to the Trash by default, `--permanent` is opt-in, and permanent deletion never follows symlinks.
 4. **The CLI shares one flow.** Every removing subcommand flattens the shared `ApplyArgs` (`--ids --apply --permanent --yes --json --verbose`) and goes through `run_flow` in `main.rs`. `uninstall --orphans` and `large` refuse `--apply` without `--ids`.
 

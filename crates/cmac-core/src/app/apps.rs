@@ -55,7 +55,7 @@ impl Installed {
         self.info.display_name.clone().unwrap_or_else(|| self.stem.clone())
     }
 
-    fn has_name(&self, lower: &str) -> bool {
+    pub fn has_name(&self, lower: &str) -> bool {
         self.stem.to_lowercase() == lower || self.info.display_name.as_ref().is_some_and(|d| d.to_lowercase() == lower)
     }
 }

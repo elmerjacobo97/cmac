@@ -1,7 +1,7 @@
 //! In-memory file system for use-case tests (no real disk access).
 
 use crate::domain::NodeKind;
-use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, Trasher};
+use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -165,6 +165,8 @@ impl Trasher for FakeTrasher {
 pub struct FakeAppInspector {
     bundles: HashMap<PathBuf, BundleInfo>,
     running: Mutex<Vec<PathBuf>>,
+    open: Mutex<Vec<OpenFile>>,
+    blind: Mutex<bool>,
     last_used: HashMap<PathBuf, SystemTime>,
 }
 
@@ -181,6 +183,23 @@ impl FakeAppInspector {
         self.running.lock().unwrap().push(executable.into());
     }
 
+    /// Simulates `process` holding this file open.
+    pub fn open(&self, process: &str, path: &str) {
+        self.open.lock().unwrap().push(OpenFile { process: process.into(), path: path.into() });
+    }
+
+    /// Makes the process probes (`running_executables`, `open_files`) fail.
+    pub fn blind(&self) {
+        *self.blind.lock().unwrap() = true;
+    }
+
+    fn probe<T: Clone>(&self, v: &Mutex<Vec<T>>) -> io::Result<Vec<T>> {
+        if *self.blind.lock().unwrap() {
+            return Err(io::Error::other("probe failed"));
+        }
+        Ok(v.lock().unwrap().clone())
+    }
+
     pub fn used(&mut self, path: &str, when: SystemTime) {
         self.last_used.insert(path.into(), when);
     }
@@ -192,7 +211,11 @@ impl AppInspector for FakeAppInspector {
     }
 
     fn running_executables(&self) -> io::Result<Vec<PathBuf>> {
-        Ok(self.running.lock().unwrap().clone())
+        self.probe(&self.running)
+    }
+
+    fn open_files(&self) -> io::Result<Vec<OpenFile>> {
+        self.probe(&self.open)
     }
 
     fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>> {

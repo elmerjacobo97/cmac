@@ -113,7 +113,7 @@ fn run_clean(args: CleanArgs) -> Result<()> {
         disposal: disposal(a),
         now: SystemTime::now(),
     };
-    let plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &home, CATALOG, &sel, p))?;
+    let plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
     run_flow(
         a,
         &plan,
@@ -122,7 +122,7 @@ fn run_clean(args: CleanArgs) -> Result<()> {
             None => CleanOutput::dry_run(&plan),
             Some(r) => CleanOutput::applied(&plan, r),
         },
-        &|d| apply_clean(&StdFileSystem, &MacTrasher::new(), &home, &projects, CATALOG, &plan, d),
+        &|d| apply_clean(&StdFileSystem, &MacAppInspector, &MacTrasher::new(), &home, &projects, CATALOG, &plan, d),
     )?;
     Ok(())
 }
