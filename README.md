@@ -21,7 +21,7 @@
 - **Duplicate finder**: identical files by size and BLAKE3 hash; one copy is always kept and re-verified before the others go
 - **Large and old files**: the biggest files in the folders you choose, optionally untouched for months
 - **Background jobs**: every launch agent and daemon, who installed it, whether it is loaded, and which ones are broken
-- **Agent-ready**: stable JSON output and a skill (`cmac skill install`) that teaches an AI agent the safe workflow
+- **Agent-ready**: stable JSON output and a skill (`cmac skill install` or `npx skills add elmerjacobo97/cmac`) that teaches an AI agent the safe workflow
 
 ## Quick Start
 
@@ -219,6 +219,14 @@ cmac skill install                       # ~/.claude/skills/cmac
 cmac skill install --dir ~/.codex/skills # another agent's skills folder
 cmac skill print                         # print SKILL.md (paste it into any agent)
 ```
+
+Already using the [skills CLI](https://github.com/vercel-labs/skills)? It installs the same skill for several agents at once (Claude Code, Cursor, Codex and more):
+
+```bash
+npx skills add elmerjacobo97/cmac
+```
+
+The skill only drives the `cmac` binary, so install cmac itself first (Homebrew or the script above). `cmac skill install` needs no Node and always matches your installed version.
 
 Then ask your agent something like *"free up space on my Mac"* or *"uninstall Zoom completely"*. The skill source lives in [skills/cmac](skills/cmac).
 
