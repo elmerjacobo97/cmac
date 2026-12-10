@@ -127,3 +127,16 @@ fn long_paths_keep_their_end() {
     assert_eq!(fit("~/Library/Caches/notion.id", 12, true), "…s/notion.id");
     assert_eq!(fit("A very long app name", 8, false), "A very …");
 }
+
+#[test]
+fn search_also_matches_the_note_and_the_notice_is_shown() {
+    let mut review = row("~/Downloads/a.dmg", 1);
+    review.note = "review  Downloads".into();
+    let mut p = Picker::new("Select", vec![row("~/Library/Caches/x", 1), review]).with_notice("2 skipped".into());
+    let mut terminal = Terminal::new(TestBackend::new(110, 12)).unwrap();
+    terminal.draw(|f| p.draw(f)).unwrap();
+    let screen: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("2 skipped"), "{screen}");
+    type_in(&mut p, "/downloads");
+    assert_eq!(p.view, vec![1]);
+}

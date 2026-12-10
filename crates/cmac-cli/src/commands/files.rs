@@ -5,8 +5,11 @@ use cmac_api::CleanOutput;
 use cmac_core::app::{
     Guarded, LargeOptions, apply_dupes, apply_installers, apply_large, plan_dupes, plan_installers, plan_large,
 };
+use cmac_core::domain::PlanItem;
 use cmac_core::rules::files::INSTALLER_DIRS;
 use cmac_infra_macos::{Blake3Hasher, MacAppInspector, MacTrasher, StdFileSystem};
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 use crate::cli::{DupesArgs, InstallerArgs, LargeArgs};
@@ -24,12 +27,28 @@ pub fn run_dupes(args: DupesArgs) -> Result<()> {
         plan_dupes(&StdFileSystem, &Blake3Hasher, &home, &roots, args.min_size.bytes(), ids)
     })?;
     ignore.filter(&mut dp.plan);
+    if a.interactive {
+        let kept: HashMap<&Path, &Path> =
+            dp.groups.iter().flat_map(|g| g.copies.iter().map(move |c| (c.as_path(), g.keep.as_path()))).collect();
+        let detail = |i: &PlanItem| match kept.get(i.path.as_path()) {
+            Some(keep) => format!("Same content as {}, which is kept", render::display_name(keep)),
+            None => i.category.hint.to_string(),
+        };
+        if !pick_items("Select duplicate copies to remove", &mut dp.plan, None, detail)? {
+            return Ok(());
+        }
+    }
     run_flow(
         "dupes",
         a,
         &dp.plan,
         &|verbose| {
-            render::dupes(&dp, verbose);
+            // After picking, list exactly the chosen copies rather than whole groups.
+            if a.interactive {
+                render::clean_plan(&dp.plan, verbose);
+            } else {
+                render::dupes(&dp, verbose);
+            }
             render::print_issues(&dp.issues);
         },
         &|report| match report {
@@ -45,7 +64,7 @@ pub fn run_large(args: LargeArgs) -> Result<()> {
     let home = home()?;
     let roots = canonical_dirs(&args.dirs)?;
     let a = &args.run;
-    if a.apply && a.ids.is_empty() {
+    if a.apply && a.ids.is_empty() && !a.interactive {
         bail!("large --apply needs --ids: these are your files, pick them from a dry run");
     }
     let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
@@ -54,6 +73,9 @@ pub fn run_large(args: LargeArgs) -> Result<()> {
     let ignore = ignore_list(&home)?;
     let mut plan = busy(a.json, "Looking for large files", || plan_large(&StdFileSystem, &home, &roots, &opts, ids))?;
     ignore.filter(&mut plan);
+    if a.interactive && !pick_items("Select large files to remove", &mut plan, None, |i| i.category.hint.to_string())? {
+        return Ok(());
+    }
     run_flow(
         "large",
         a,
@@ -76,7 +98,7 @@ pub fn run_installer(args: InstallerArgs) -> Result<()> {
         canonical_dirs(&args.dirs)?
     };
     let a = &args.run;
-    if a.apply && a.ids.is_empty() {
+    if a.apply && a.ids.is_empty() && !a.interactive {
         bail!("installer --apply needs --ids: these are your files, pick them from a dry run");
     }
     let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
@@ -85,6 +107,9 @@ pub fn run_installer(args: InstallerArgs) -> Result<()> {
         plan_installers(&StdFileSystem, &MacAppInspector, &home, &roots, ids)
     })?;
     ignore.filter(&mut plan);
+    if a.interactive && !pick_items("Select installers to remove", &mut plan, None, |i| i.category.hint.to_string())? {
+        return Ok(());
+    }
     run_flow(
         "installer",
         a,

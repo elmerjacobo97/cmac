@@ -5,10 +5,9 @@ use cmac_api::CleanOutput;
 use cmac_core::app::{Guarded, IGNORED_REASON, apply_uninstall, list_apps, plan_uninstall, uninstall_blocks};
 use cmac_core::domain::{CleanPlan, CleanReport, Risk, Size, UninstallPlan};
 use cmac_infra_macos::{MacAppInspector, MacTrasher, StdFileSystem};
-use std::io::IsTerminal;
 use std::time::SystemTime;
 
-use crate::cli::{ApplyArgs, UninstallArgs};
+use crate::cli::UninstallArgs;
 use crate::{picker, render};
 
 use super::*;
@@ -16,9 +15,6 @@ use super::*;
 /// `uninstall -i`: pick apps (unless one was named), then the files to remove, then
 /// confirm once. The screens only narrow the plans; `apply_uninstall` checks as always.
 pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        bail!("-i needs a terminal");
-    }
     let home = home()?;
     let ignore = ignore_list(&home)?;
     let named = args.app.as_deref().map(app_query).transpose()?;
@@ -128,10 +124,9 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
     };
 
     // The choice was made on screen: apply it, after showing all of it and asking once.
-    let a = ApplyArgs { apply: true, verbose: true, ..args.run.clone() };
     let report = run_flow(
         "uninstall",
-        &a,
+        &args.run,
         &plan,
         &|verbose| {
             for up in &ups {

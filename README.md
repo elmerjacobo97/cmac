@@ -66,6 +66,7 @@ cmac clean --apply                  # ...and move it to the Trash, after confirm
 cmac apps                           # Installed apps by size, with their data and last use
 cmac uninstall slack                # The app plus every file it left in ~/Library
 cmac uninstall -i                   # Pick apps and files on screen
+cmac clean -i                       # Tick what to clean on screen
 cmac uninstall --orphans            # Data of apps you already deleted
 cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
 cmac large ~ --min-size 1GB         # The biggest files
@@ -91,6 +92,19 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Your ignore list.** Paths in `~/.config/cmac/ignore` are never removed (see below).
 - **Everything removed is recorded.** `cmac history` shows what, when and how.
 - All removal goes through one small adapter; the rest of the code cannot delete anything.
+
+### Pick on screen
+
+Add `-i` to `clean`, `uninstall`, `installer`, `dupes`, `large` or `agents` to choose from a full-screen list instead of copying ids:
+
+```text
+ Select what to clean  1/3 selected · 2.0 MB
+ ➤ ● ~/Library/Caches/com.example.a     2.0 MB   safe    App caches
+   ○ ~/.cache/m                       700.4 KB   review  ~/.cache
+   ○ ~/Library/Logs/x                 503.8 KB   safe    Logs
+```
+
+Space ticks, `a` ticks every visible `safe` item, `/` searches, `s` sorts, `o` reverses, Enter continues and `q` leaves without changing anything. Nothing starts ticked (except the `safe` files of an app you chose to uninstall). What you tick is listed again and confirmed before it goes to the Trash. `clean -i` also offers the `review` categories.
 
 ### Ignore list
 

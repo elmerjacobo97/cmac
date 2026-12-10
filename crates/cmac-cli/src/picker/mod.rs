@@ -56,6 +56,8 @@ pub struct Picker {
     paths: bool,
     /// There is a screen before this one for `esc` to return to.
     back: bool,
+    /// Extra context next to the counter.
+    notice: String,
     page: usize,
 }
 
@@ -73,6 +75,7 @@ impl Picker {
             message: None,
             paths: false,
             back: false,
+            notice: String::new(),
             page: 10,
         };
         p.refresh();
@@ -81,6 +84,11 @@ impl Picker {
 
     pub fn with_back(mut self, back: bool) -> Self {
         self.back = back;
+        self
+    }
+
+    pub fn with_notice(mut self, notice: String) -> Self {
+        self.notice = notice;
         self
     }
 
@@ -115,7 +123,8 @@ impl Picker {
         let current = self.current();
         let query = self.query.to_lowercase();
         let rows = &self.rows;
-        let mut view: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].label.to_lowercase().contains(&query)).collect();
+        let found = |r: &Row| r.label.to_lowercase().contains(&query) || r.note.to_lowercase().contains(&query);
+        let mut view: Vec<usize> = (0..rows.len()).filter(|&i| found(&rows[i])).collect();
         match self.sort {
             Sort::Given => {}
             Sort::Size => view.sort_by_key(|&i| std::cmp::Reverse(rows[i].size)),

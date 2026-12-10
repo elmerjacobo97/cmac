@@ -21,6 +21,7 @@ pub fn run_clean(args: CleanArgs) -> Result<()> {
     let a = &args.run;
     let sel = Selection {
         categories: args.categories.clone(),
+        every_risk: a.interactive,
         ids: (!a.ids.is_empty()).then(|| a.ids.clone()),
         projects: projects.clone(),
         older_than_days: args.older_than_days,
@@ -30,6 +31,10 @@ pub fn run_clean(args: CleanArgs) -> Result<()> {
     let ignore = ignore_list(&home)?;
     let mut plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
     ignore.filter(&mut plan);
+    let hint = projects.is_empty().then_some("--projects <DIR> adds node_modules, target/, ...");
+    if a.interactive && !pick_items("Select what to clean", &mut plan, hint, |i| i.category.hint.to_string())? {
+        return Ok(());
+    }
     run_flow(
         "clean",
         a,

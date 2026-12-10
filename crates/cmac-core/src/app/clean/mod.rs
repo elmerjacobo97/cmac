@@ -24,6 +24,9 @@ use crate::domain::Disposal;
 pub struct Selection {
     /// Explicit categories. Empty means "every safe category".
     pub categories: Vec<String>,
+    /// With no explicit categories, plan the `review` ones too. For frontends where the
+    /// user then picks items one by one.
+    pub every_risk: bool,
     /// Restrict to these item ids (from a previous dry run).
     pub ids: Option<Vec<String>>,
     /// Folders to search for project artifacts.

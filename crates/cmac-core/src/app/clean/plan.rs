@@ -49,8 +49,8 @@ pub fn plan_clean(
     } else {
         for src in &sources {
             let c = src.category();
-            let wanted = if sel.ids.is_some() {
-                // Resolving explicit ids: any removable category may hold them.
+            let wanted = if sel.ids.is_some() || sel.every_risk {
+                // The user names or picks single items: any removable category may hold them.
                 src.policy() != CleanPolicy::Never && (c.id != "trash" || sel.disposal == Disposal::Permanent)
             } else {
                 c.risk == Risk::Safe && src.policy() != CleanPolicy::Never

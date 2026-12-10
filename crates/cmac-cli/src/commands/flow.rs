@@ -28,8 +28,11 @@ pub(super) fn run_flow(
         Ok(())
     };
     let disposal = disposal(a);
+    // What was picked on screen is meant to be removed: show all of it, then confirm.
+    let applying = a.apply || a.interactive;
+    let verbose = a.verbose || a.interactive;
 
-    if !a.apply {
+    if !applying {
         if a.json {
             print_json(output(None))?;
         } else {
@@ -59,7 +62,7 @@ pub(super) fn run_flow(
         }
     }
     if !a.json {
-        show_plan(a.verbose);
+        show_plan(verbose);
     }
     if !a.yes {
         let (n, size) = (plan.items.len(), Size(plan.total()));

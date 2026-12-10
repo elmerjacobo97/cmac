@@ -3,6 +3,7 @@
 use anyhow::{Result, bail};
 use cmac_api::CleanOutput;
 use cmac_core::app::{Guarded, apply_agents, list_agents};
+use cmac_core::domain::{Agent, AgentStatus, PlanItem};
 use cmac_infra_macos::{MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem};
 
 use crate::cli::AgentsArgs;
@@ -23,12 +24,26 @@ pub fn run_agents(args: AgentsArgs) -> Result<()> {
     }
     let ignore = ignore_list(&home)?;
     ignore.filter(&mut report.plan);
+    if a.interactive {
+        let agents = &report.agents;
+        let detail = |i: &PlanItem| match agents.iter().find(|g| g.path == i.path) {
+            Some(Agent { status: AgentStatus::Broken(why), label, .. }) => {
+                format!("{}{why}", label.as_deref().map(|l| format!("{l}: ")).unwrap_or_default())
+            }
+            _ => i.category.hint.to_string(),
+        };
+        if !pick_items("Select broken agents to remove", &mut report.plan, None, detail)? {
+            return Ok(());
+        }
+    }
     let r = run_flow(
         "agents",
         a,
         &report.plan,
         &|verbose| {
-            render::agents(&report.agents);
+            if !a.interactive {
+                render::agents(&report.agents);
+            }
             if !report.plan.items.is_empty() || !report.plan.skipped.is_empty() {
                 render::clean_plan(&report.plan, verbose);
             }

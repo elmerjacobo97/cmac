@@ -120,7 +120,7 @@ pub struct CleanArgs {
 }
 
 /// Flags shared by every command that can remove things.
-#[derive(Args, Clone)]
+#[derive(Args)]
 #[command(group(ArgGroup::new("removing").args(["apply", "interactive"]).multiple(true)))]
 pub struct ApplyArgs {
     /// Only these items, by id from a previous dry run (comma separated or repeated)
@@ -129,7 +129,7 @@ pub struct ApplyArgs {
     /// Actually remove the items. Without it, nothing is touched (dry run)
     #[arg(long)]
     pub apply: bool,
-    /// Pick what to remove on screen, then confirm (only `uninstall` for now)
+    /// Pick what to remove on screen, then confirm
     #[arg(short, long, conflicts_with_all = ["ids", "json", "yes"])]
     pub interactive: bool,
     /// Delete for good instead of moving to the Trash (cannot be undone)

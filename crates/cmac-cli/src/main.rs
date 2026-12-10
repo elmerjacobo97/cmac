@@ -11,13 +11,13 @@ use anyhow::{Result, bail};
 use clap::Parser;
 use cli::{Cli, Command};
 use commands::*;
+use std::io::IsTerminal;
 
 fn main() -> Result<()> {
     let command = Cli::parse().command;
-    if command.apply_args().is_some_and(|a| a.interactive)
-        && !matches!(&command, Command::Uninstall(u) if !u.orphans)
-    {
-        bail!("-i is only available for `cmac uninstall` for now");
+    let interactive = command.apply_args().is_some_and(|a| a.interactive);
+    if interactive && !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        bail!("-i needs a terminal");
     }
     match command {
         Command::Scan(args) => run_scan(args)?,

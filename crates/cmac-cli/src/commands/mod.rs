@@ -1,6 +1,7 @@
 //! One file per command; here, what they share.
 
 mod flow;
+mod pick;
 mod inspect;
 mod clean;
 mod uninstall;
@@ -22,6 +23,7 @@ use cmac_core::domain::Disposal;
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_infra_macos::{ignore_path, read_ignore_file};
 use flow::run_flow;
+use pick::pick_items;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use uninstall::{app_query, launch_agents_note};

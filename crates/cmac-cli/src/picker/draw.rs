@@ -32,6 +32,9 @@ impl Picker {
             let cursor = if self.searching { "_" } else { "" };
             title.push(Span::from(format!("   /{}{cursor}", self.query)).fg(Color::Yellow));
         }
+        if !self.notice.is_empty() {
+            title.push(Span::from(format!("   {}", self.notice)).fg(Color::DarkGray));
+        }
         frame.render_widget(Line::from(title), top);
 
         // pointer (3) + mark (2) + gap + size (10) + gap (3) + note
@@ -49,9 +52,10 @@ impl Picker {
                     (None, false) => ("○", Style::new()),
                 };
                 let note = r.locked.as_ref().unwrap_or(&r.note);
-                let note_style = match note.as_str() {
-                    "review" => Style::new().fg(Color::Yellow),
-                    _ => Style::new().fg(Color::DarkGray),
+                let note_style = if note.starts_with("review") {
+                    Style::new().fg(Color::Yellow)
+                } else {
+                    Style::new().fg(Color::DarkGray)
                 };
                 let label = fit(&r.label, width, self.paths);
                 ListItem::new(Line::from(vec![

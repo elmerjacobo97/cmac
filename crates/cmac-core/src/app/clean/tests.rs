@@ -15,6 +15,7 @@ const HOME: &str = "/Users/me";
 fn sel() -> Selection {
     Selection {
         categories: vec![],
+        every_risk: false,
         ids: None,
         projects: vec![],
         older_than_days: None,
@@ -369,4 +370,17 @@ fn app_launched_after_the_dry_run_blocks_apply() {
     let r = apply_clean(&fs, &ins, &t, Path::new(HOME), &[], CATALOG, &p, Disposal::Trash);
     assert_eq!(t.trashed(), vec![PathBuf::from("/Users/me/Library/Caches/com.app.b")]);
     assert!(r.outcomes.iter().any(|o| matches!(&o.outcome, Outcome::Skipped(m) if m.contains("running"))));
+}
+
+#[test]
+fn every_risk_offers_review_items_but_still_not_the_trash() {
+    let mut fs = base();
+    fs.dir("/Users/me/.Trash", 0);
+    fs.file("/Users/me/.Trash/old", 1_000);
+    let safe_only = plan(&fs, &sel()).unwrap();
+    let all = plan(&fs, &Selection { every_risk: true, ..sel() }).unwrap();
+    assert!(safe_only.items.iter().all(|i| i.category.risk == Risk::Safe));
+    assert!(all.items.iter().any(|i| i.category.risk == Risk::Review));
+    assert!(all.items.len() > safe_only.items.len());
+    assert!(all.items.iter().all(|i| i.category.id != "trash"));
 }
