@@ -635,6 +635,23 @@ mod tests {
     }
 
     #[test]
+    fn editor_caches_are_skipped_while_the_editor_runs() {
+        let (mut fs, mut ins) = with_app();
+        let support = "/Users/me/Library/Application Support";
+        for d in [support.into(), format!("{support}/Cursor"), format!("{support}/Cursor/CachedData"), format!("{support}/Cursor/CachedData/abc")] {
+            fs.dir(&d, 0);
+        }
+        fs.file(&format!("{support}/Cursor/CachedData/abc/x"), 1_000);
+        fs.dir("/Applications/Cursor.app", 0);
+        ins.app("/Applications/Cursor.app", "com.todesktop.230313mzl4w4u92", Some("Cursor"));
+        assert!(names(&plan_with(&fs, &ins, &sel())).contains(&"abc".to_string()));
+        ins.run("/Applications/Cursor.app/Contents/MacOS/Cursor");
+        let p = plan_with(&fs, &ins, &sel());
+        assert!(!names(&p).contains(&"abc".to_string()));
+        assert!(p.skipped.iter().any(|s| s.what.ends_with("abc") && s.reason == "Cursor is running; quit it first"));
+    }
+
+    #[test]
     fn open_files_block_any_item() {
         let (fs, ins) = with_app();
         ins.open("helperd", "/Users/me/Library/Caches/com.app.b/data.sqlite-wal");

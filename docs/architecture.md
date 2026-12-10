@@ -84,3 +84,8 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `app/ignore.rs`: `IgnoreList::parse` (fail closed), `filter` / `filter_uninstall` (plan items move to `skipped`; a protected app bundle keeps all its data) and `Guarded`, a `Trasher` wrapper that refuses protected paths.
 - Matching is by path components, case-insensitive, in both directions (inside a listed path, or containing it).
 - A new frontend must load the list (`read_ignore_file`), filter every plan, and wrap its `Trasher` in `Guarded`.
+
+## Catalog additions
+- Package-manager, editor and AI-model folders are plain `CATALOG` data; those with their own cleanup tool are `CleanPolicy::Never`.
+- `OWNED_BY_APP` maps editor folders in `~/Library/Application Support` to a bundle id so `Liveness` skips them while the editor runs.
+- Browser caches need no category: they live in `~/Library/Caches` (`user-caches`).

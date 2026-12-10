@@ -10,28 +10,33 @@
 use super::apps::{Installed, claims, discover, strip_decorations, valid_id};
 use crate::domain::PlanItem;
 use crate::ports::{AppInspector, FileSystem, OpenFile};
+use crate::rules::OWNED_BY_APP;
 use crate::rules::apps::GENERIC_NAMES;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Liveness {
     caches: PathBuf,
+    /// Folders with a known owner app (`OWNED_BY_APP`).
+    owned: Vec<(PathBuf, &'static str)>,
     open: Result<Vec<OpenFile>, String>,
     /// Installed apps that have a running process; `None` when not probed.
     running: Option<Result<Vec<Installed>, String>>,
 }
 
 impl Liveness {
-    /// Probes once for all `items`. The app probe only runs if an item sits in `~/Library/Caches`.
+    /// Probes once for all `items`. The app probe only runs if an item belongs to an app.
     pub fn probe(fs: &dyn FileSystem, inspector: &dyn AppInspector, home: &Path, items: &[PlanItem]) -> Self {
         let caches = home.join("Library/Caches");
         let open = inspector.open_files().map_err(|e| e.to_string());
-        let running = items.iter().any(|i| i.path.parent() == Some(caches.as_path())).then(|| {
+        let owned: Vec<(PathBuf, &str)> = OWNED_BY_APP.iter().map(|(dir, id)| (home.join(dir), *id)).collect();
+        let owned_item = |p: &Path| p.parent() == Some(caches.as_path()) || owned.iter().any(|(d, _)| p.starts_with(d));
+        let running = items.iter().any(|i| owned_item(&i.path)).then(|| {
             let exes = inspector.running_executables().map_err(|e| e.to_string())?;
             let mut issues = Vec::new();
             let apps = discover(fs, inspector, home, &mut issues);
             Ok(apps.into_iter().filter(|a| exes.iter().any(|e| e.starts_with(&a.path))).collect())
         });
-        Liveness { caches, open, running }
+        Liveness { caches, owned, open, running }
     }
 
     /// `Err(reason)` when the item is, or may be, in use.
@@ -47,17 +52,24 @@ impl Liveness {
                 }
             }
         }
-        if path.parent() != Some(self.caches.as_path()) {
+        let owner = self.owned.iter().find(|(d, _)| path.starts_with(d)).map(|(_, id)| id.to_lowercase());
+        let cache_name = (path.parent() == Some(self.caches.as_path())).then(|| path.file_name()).flatten();
+        if owner.is_none() && cache_name.is_none() {
             return Ok(());
         }
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else { return Ok(()) };
-        match &self.running {
+        let apps = match &self.running {
+            None => return Ok(()),
+            Some(Err(e)) => return Err(format!("cannot tell whether its app is running ({e})")),
+            Some(Ok(apps)) => apps,
+        };
+        let app = match (owner, cache_name) {
+            (Some(id), _) => apps.iter().find(|a| a.id_lower == id),
+            (None, Some(name)) => running_owner(&name.to_string_lossy(), apps),
+            (None, None) => None,
+        };
+        match app {
+            Some(app) => Err(format!("{} is running; quit it first", app.name())),
             None => Ok(()),
-            Some(Err(e)) => Err(format!("cannot tell whether its app is running ({e})")),
-            Some(Ok(apps)) => match running_owner(&name, apps) {
-                Some(app) => Err(format!("{} is running; quit it first", app.name())),
-                None => Ok(()),
-            },
         }
     }
 }

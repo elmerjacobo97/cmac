@@ -129,6 +129,8 @@ $ cmac stats
 ╰───────────────────┴─────────╯
 ```
 
+Categories cover app caches and logs, Xcode and simulators, editor caches (VS Code, Cursor), package managers (Homebrew, npm, pnpm, Bun, Yarn, Cargo, Gradle, Maven, NuGet, uv, Dart/Flutter, Conda, Go), AI model downloads, Android emulators, Docker, iOS backups, Downloads and the Trash. Some are report-only: `cmac` shows their size and the right tool to clean them.
+
 `safe` regenerates on its own (caches, logs, build output). `review` may hold files you care about (Downloads, model downloads in `~/.cache`, the pnpm store).
 
 ### Clean

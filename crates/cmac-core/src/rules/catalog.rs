@@ -101,6 +101,104 @@ pub static CATALOG: &[Rule] = &[
         clean: CleanPolicy::Contents,
     },
     Rule {
+        category: cat("editor-caches", "Editor caches", "VS Code and Cursor caches", Risk::Safe,
+            "Rebuilt by the editor; quit it first. Settings and extensions are not touched."),
+        locations: &[
+            "Library/Application Support/Code/Cache",
+            "Library/Application Support/Code/CachedData",
+            "Library/Application Support/Code/CachedExtensionVSIXs",
+            "Library/Application Support/Cursor/Cache",
+            "Library/Application Support/Cursor/CachedData",
+            "Library/Application Support/Cursor/CachedExtensionVSIXs",
+        ],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("simulator-caches", "Simulator caches", "CoreSimulator caches", Risk::Safe,
+            "Rebuilt by the iOS simulators."),
+        locations: &["Library/Developer/CoreSimulator/Caches"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("xcode-test-devices", "Xcode test devices", "Simulator clones made by Xcode test runs", Risk::Review,
+            "Recreated by the next test run; do not remove while tests are running."),
+        locations: &["Library/Developer/XCTestDevices"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("uv-cache", "uv cache", "Python packages downloaded by uv", Risk::Safe,
+            "Same as `uv cache clean`; re-downloaded when needed."),
+        locations: &[".cache/uv"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("yarn-cache", "Yarn cache", "Yarn (Berry) global package cache", Risk::Safe,
+            "Re-downloaded on the next install."),
+        locations: &[".yarn/berry/cache"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("nuget-cache", "NuGet packages", ".NET package cache", Risk::Safe,
+            "Restored by the next `dotnet restore`."),
+        locations: &[".nuget/packages"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("dart-cache", "Dart/Flutter packages", "pub package downloads", Risk::Review,
+            "Restored by `flutter pub get`; globally activated tools must be activated again."),
+        locations: &[".pub-cache/hosted", ".pub-cache/git"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("maven-repository", "Maven repository", "Maven local repository", Risk::Review,
+            "Mostly downloads, but also holds artifacts you installed locally with `mvn install`."),
+        locations: &[".m2/repository"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("huggingface-models", "Hugging Face models", "Models downloaded from Hugging Face", Risk::Review,
+            "Large and slow to download again."),
+        locations: &[".cache/huggingface/hub", ".cache/huggingface/xet"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("local-ai-models", "Local AI models", "LM Studio and Ollama models", Risk::Review,
+            "Models you picked; remove them in LM Studio or with `ollama rm`."),
+        locations: &[".lmstudio/models", ".ollama/models"],
+        old_after_days: None,
+        clean: CleanPolicy::Never,
+    },
+    Rule {
+        category: cat("android-emulators", "Android emulators", "Android virtual devices", Risk::Review,
+            "Contains emulator data; delete devices in Android Studio's Device Manager."),
+        locations: &[".android/avd"],
+        old_after_days: None,
+        clean: CleanPolicy::Never,
+    },
+    Rule {
+        category: cat("go-modules", "Go modules", "Go module cache", Risk::Review,
+            "Files are read-only; use `go clean -modcache`."),
+        locations: &["go/pkg/mod"],
+        old_after_days: None,
+        clean: CleanPolicy::Never,
+    },
+    Rule {
+        category: cat("conda-packages", "Conda packages", "Conda package cache", Risk::Review,
+            "Environments may link into it; use `conda clean --all`."),
+        locations: &[".conda/pkgs"],
+        old_after_days: None,
+        clean: CleanPolicy::Never,
+    },
+    Rule {
         category: cat("dot-cache", "~/.cache", "Generic XDG cache directory", Risk::Review,
             "Mostly regenerable, but may hold large model downloads (e.g. Hugging Face) that are slow to fetch again."),
         locations: &[".cache"],
@@ -135,6 +233,13 @@ pub static CATALOG: &[Rule] = &[
         old_after_days: None,
         clean: CleanPolicy::Never,
     },
+];
+
+/// Folders an app writes to while it runs: `clean` skips items inside them when the app
+/// with that bundle id is running. (`~/Library/Caches` is matched by name instead.)
+pub const OWNED_BY_APP: &[(&str, &str)] = &[
+    ("Library/Application Support/Code", "com.microsoft.VSCode"),
+    ("Library/Application Support/Cursor", "com.todesktop.230313mzl4w4u92"),
 ];
 
 /// Categories found by searching project folders (`--projects`).
