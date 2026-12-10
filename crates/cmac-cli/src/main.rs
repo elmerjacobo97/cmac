@@ -5,15 +5,16 @@ mod skill;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs, HistoryArgs};
+use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs, HistoryArgs, InstallerArgs};
 use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
-    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList,
+    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList, apply_installers, plan_installers,
 };
 use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
+use cmac_core::rules::files::INSTALLER_DIRS;
 use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem, ignore_path, read_ignore_file};
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -77,6 +78,7 @@ fn main() -> Result<()> {
         Command::Dupes(args) => run_dupes(args)?,
         Command::Large(args) => run_large(args)?,
         Command::Agents(args) => run_agents(args)?,
+        Command::Installer(args) => run_installer(args)?,
         Command::History(args) => run_history(args)?,
         Command::Skill { action } => run_skill(action)?,
     }
@@ -291,6 +293,37 @@ fn run_dupes(args: DupesArgs) -> Result<()> {
             Some(r) => CleanOutput::applied(&dp.plan, r).dupes(&dp.groups),
         },
         &|d| apply_dupes(&StdFileSystem, &Blake3Hasher, &Guarded::new(MacTrasher::new(), &ignore), &home, &roots, &dp, d),
+    )?;
+    Ok(())
+}
+
+fn run_installer(args: InstallerArgs) -> Result<()> {
+    let home = home()?;
+    let roots = if args.dirs.is_empty() {
+        canonical_dirs(&INSTALLER_DIRS.iter().map(|d| home.join(d)).filter(|d| d.is_dir()).collect::<Vec<_>>())?
+    } else {
+        canonical_dirs(&args.dirs)?
+    };
+    let a = &args.run;
+    if a.apply && a.ids.is_empty() {
+        bail!("installer --apply needs --ids: these are your files, pick them from a dry run");
+    }
+    let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
+    let ignore = ignore_list(&home)?;
+    let mut plan = busy(a.json, "Looking for installers", || {
+        plan_installers(&StdFileSystem, &MacAppInspector, &home, &roots, ids)
+    })?;
+    ignore.filter(&mut plan);
+    run_flow(
+        "installer",
+        a,
+        &plan,
+        &|verbose| render::clean_plan(&plan, verbose),
+        &|report| match report {
+            None => CleanOutput::dry_run(&plan).command("installer"),
+            Some(r) => CleanOutput::applied(&plan, r).command("installer"),
+        },
+        &|d| apply_installers(&StdFileSystem, &MacAppInspector, &Guarded::new(MacTrasher::new(), &ignore), &home, &roots, &plan, d),
     )?;
     Ok(())
 }

@@ -45,4 +45,4 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 
 ## `history --json`
 
-`runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.
+`runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.

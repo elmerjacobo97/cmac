@@ -78,14 +78,14 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 
 ## Safety
 
-- **Dry run by default.** `clean`, `uninstall`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
+- **Dry run by default.** `clean`, `uninstall`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
 - **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`.
 - **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
 - **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
 - **Nothing in use is touched.** `clean` skips any item a running process has a file open in (checked with `lsof`), and any `~/Library/Caches` folder whose app is running. If cmac cannot tell, it skips. The check runs again right before removal.
 - **Symlinks are never followed.** A link is removed as a link; its target is never touched (tested).
 - **Things cmac will not do**: Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, system files, Apple apps. It points you to the right tool instead.
-- **Your files need your pick.** Large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
+- **Your files need your pick.** Installer files, large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
 - **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
 - **Your ignore list.** Paths in `~/.config/cmac/ignore` are never removed (see below).
 - **Everything removed is recorded.** `cmac history` shows what, when and how.
@@ -101,7 +101,7 @@ Put what cmac must never remove in `~/.config/cmac/ignore`, one path per line:
 ~/Downloads/installers
 ```
 
-Paths are absolute or start with `~/`; wildcards are not supported. A listed path also protects everything inside it, and any folder that contains it. If the file cannot be read or has a line cmac does not understand, removing commands stop instead of running without it. It applies to `clean`, `uninstall`, `dupes`, `large` and `agents`; `stats` and `scan` still show the sizes.
+Paths are absolute or start with `~/`; wildcards are not supported. A listed path also protects everything inside it, and any folder that contains it. If the file cannot be read or has a line cmac does not understand, removing commands stop instead of running without it. It applies to `clean`, `uninstall`, `installer`, `dupes`, `large` and `agents`; `stats` and `scan` still show the sizes.
 
 ## Features in Detail
 
@@ -186,6 +186,15 @@ $ cmac uninstall raycast
 - The `.app` goes first. If it cannot be moved (for example it belongs to another user), its data is kept so the app keeps working.
 - System-wide files (`/Library/LaunchDaemons`, privileged helpers) are listed but never removed: they need admin rights.
 - `cmac uninstall --orphans` lists data named after apps that are no longer installed. Command-line tools and apps installed elsewhere can look orphaned, so these are `review` items and `--apply` needs `--ids`.
+
+### Installers
+
+`cmac installer` lists `.dmg`, `.pkg`, `.mpkg`, `.iso` and `.xip` files in `~/Downloads` and `~/Desktop` (or the folders you pass). Mounted or open ones are skipped. Removing needs `--ids`.
+
+```bash
+cmac installer                              # list them, with ids
+cmac installer --ids c-1a2b3c4d5e --apply   # move the chosen ones to the Trash
+```
 
 ### Duplicates
 

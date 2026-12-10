@@ -23,6 +23,8 @@ pub enum Command {
     Uninstall(UninstallArgs),
     /// Show what cmac has removed (read-only)
     History(HistoryArgs),
+    /// Find leftover installers (.dmg, .pkg, .iso, .xip) in Downloads and Desktop (--apply needs --ids)
+    Installer(InstallerArgs),
     /// Find identical files in folders you choose; one copy is always kept (dry run unless --apply)
     Dupes(DupesArgs),
     /// List the biggest (optionally oldest) files in folders you choose (--apply needs --ids)
@@ -181,6 +183,15 @@ pub struct DupesArgs {
     /// Ignore files smaller than this
     #[arg(long, value_name = "SIZE", default_value = "1MB")]
     pub min_size: Size,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct InstallerArgs {
+    /// Folders to search [default: ~/Downloads ~/Desktop]
+    #[arg(value_name = "DIR")]
+    pub dirs: Vec<PathBuf>,
     #[command(flatten)]
     pub run: ApplyArgs,
 }

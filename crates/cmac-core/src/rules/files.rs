@@ -10,6 +10,11 @@ pub const DUPLICATE: Category = cat("duplicate", "Duplicate copy", "Identical co
     "One copy is always kept; check that the kept path is the one you want.");
 pub const LARGE_FILE: Category = cat("large-file", "Large file", "A big file in a folder you chose", Risk::Review,
     "Your file: only you can tell whether you still need it.");
+pub const INSTALLER: Category = cat("installer", "Installer file", "A disk image or installer package", Risk::Review,
+    "Usually downloadable again, but a disk image can also be your own archive.");
+pub const INSTALLER_EXTENSIONS: &[&str] = &["dmg", "pkg", "mpkg", "iso", "xip"];
+/// Searched by `cmac installer` when no folder is given.
+pub const INSTALLER_DIRS: &[&str] = &["Downloads", "Desktop"];
 pub const BROKEN_AGENT: Category = cat("broken-agent", "Broken launch agent", "A background job whose program no longer exists", Risk::Safe,
     "It cannot run anyway; usually left behind by an uninstalled app.");
 

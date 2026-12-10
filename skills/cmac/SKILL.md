@@ -34,6 +34,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | Duplicate files? | `cmac dupes ~/Downloads ~/Documents ~/Desktop --json` |
 | Big / old files? | `cmac large ~ --min-size 1GB --json` (`--older-than-days 365`) |
 | Background jobs, broken ones? | `cmac agents --json` |
+| Old installers (.dmg, .pkg)? | `cmac installer --json` |
 | What did cmac remove before? | `cmac history --json` |
 
 Start with `cmac stats --json` for a general "free up space" request. `scan`/`dupes`/`large` can take a while on big folders.
@@ -84,7 +85,7 @@ From the apply output: `done_bytes` and the count of `results` with `status: "do
 ## Judgment guide
 
 - **Safe to propose as a batch**: `user-caches`, `user-logs`, `xcode-derived-data`, `xcode-device-support`, `homebrew-cache`, `npm-cache`, `bun-cache`, `cargo-cache`, `gradle-cache`, `yarn-cache`, `nuget-cache`, `uv-cache`, `editor-caches`, `simulator-caches`, project `node_modules` / `target/` / `.next` / `.gradle`. Mention to quit the apps whose caches are removed.
-- **Ask item by item**: `downloads` (show the oldest/largest), `dot-cache` (may hold big model downloads), `pnpm-store`, `huggingface-models`, `maven-repository`, `dart-cache`, `xcode-test-devices`, `project-python-venv`, app leftovers matched by name, `orphan` (may belong to a CLI tool or an app installed elsewhere), `duplicate`, `large-file`.
+- **Ask item by item**: `downloads` (show the oldest/largest), `dot-cache` (may hold big model downloads), `pnpm-store`, `huggingface-models`, `maven-repository`, `dart-cache`, `xcode-test-devices`, `project-python-venv`, app leftovers matched by name, `orphan` (may belong to a CLI tool or an app installed elsewhere), `duplicate`, `large-file`, `installer`.
 - **Never through cmac** (it refuses; give the hint instead): Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, LM Studio/Ollama models, Android emulators, Go modules (`go clean -modcache`), Conda packages (`conda clean --all`), system files, Apple apps.
 - Big `DATA` in `cmac apps` for an app the user keeps usually means its cache: `cmac clean` handles caches without uninstalling.
 - Permission errors in `issues` with `permission_denied: true` mean the terminal lacks Full Disk Access; sizes are underreported. Tell the user how to grant it (System Settings > Privacy & Security > Full Disk Access) instead of retrying.

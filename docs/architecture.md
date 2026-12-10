@@ -89,3 +89,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - Package-manager, editor and AI-model folders are plain `CATALOG` data; those with their own cleanup tool are `CleanPolicy::Never`.
 - `OWNED_BY_APP` maps editor folders in `~/Library/Application Support` to a bundle id so `Liveness` skips them while the editor runs.
 - Browser caches need no category: they live in `~/Library/Caches` (`user-caches`).
+
+## Installers
+- `app/installer.rs` reuses the shared walker (extensions and default folders are data in `rules::files`) and `Liveness`: a mounted `.dmg` shows up as an open file.
+- Flat `.pkg` files are listed; directory-style packages are never walked into or removed.
