@@ -7,6 +7,7 @@ mod plan;
 mod apps;
 mod agents;
 mod history;
+mod tools;
 
 pub use agents::*;
 pub use apps::*;
@@ -15,6 +16,7 @@ pub use plan::*;
 pub use progress::*;
 pub use scan::*;
 pub use stats::*;
+pub use tools::*;
 
 use cmac_core::domain::{Risk, ScanIssue, Size};
 use comfy_table::presets::UTF8_FULL_CONDENSED;

@@ -7,6 +7,7 @@ mod apps;
 mod dupes;
 mod agents;
 mod history;
+mod tools;
 
 pub use agents::*;
 pub use apps::*;
@@ -15,6 +16,7 @@ pub use dupes::*;
 pub use history::*;
 pub use scan::*;
 pub use stats::*;
+pub use tools::*;
 
 use cmac_core::domain::NodeKind;
 use serde::Serialize;

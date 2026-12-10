@@ -79,6 +79,7 @@ cmac uninstall --orphans            # Data of apps you already deleted
 cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
 cmac large ~ --min-size 1GB         # The biggest files
 cmac agents                         # Background launch agents, broken ones flagged
+cmac tools                          # Command-line tools: who installed them and what they take
 cmac skill install                  # Teach your AI agent to use cmac safely
 ```
 
@@ -88,8 +89,8 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 
 ## Safety
 
-- **Dry run by default.** `clean`, `uninstall`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
-- **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`.
+- **Dry run by default.** `clean`, `uninstall`, `tools`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
+- **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`. The one exception: `cmac tools` removes package-manager installs with their manager, which does not use the Trash.
 - **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
 - **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
 - **Nothing in use is touched.** `clean` skips any item a running process has a file open in (checked with `lsof`), and any `~/Library/Caches` folder whose app is running. If cmac cannot tell, it skips. The check runs again right before removal.
@@ -99,11 +100,11 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
 - **Your ignore list.** Paths in `~/.config/cmac/ignore` are never removed (see below).
 - **Everything removed is recorded.** `cmac history` shows what, when and how.
-- All removal goes through one small adapter; the rest of the code cannot delete anything.
+- Removal goes through two small adapters (the Trash, and the package managers' own uninstall); the rest of the code cannot delete anything.
 
 ### Pick on screen
 
-Add `-i` to `clean`, `uninstall`, `installer`, `dupes`, `large` or `agents` to choose from a full-screen list instead of copying ids:
+Add `-i` to `clean`, `uninstall`, `tools`, `installer`, `dupes`, `large` or `agents` to choose from a full-screen list instead of copying ids:
 
 ```text
  Select what to clean  1/3 selected · 2.0 MB
@@ -124,7 +125,7 @@ Put what cmac must never remove in `~/.config/cmac/ignore`, one path per line:
 ~/Downloads/installers
 ```
 
-Paths are absolute or start with `~/`; wildcards are not supported. A listed path also protects everything inside it, and any folder that contains it. If the file cannot be read or has a line cmac does not understand, removing commands stop instead of running without it. It applies to `clean`, `uninstall`, `installer`, `dupes`, `large` and `agents`; `stats` and `scan` still show the sizes.
+Paths are absolute or start with `~/`; wildcards are not supported. A listed path also protects everything inside it, and any folder that contains it. If the file cannot be read or has a line cmac does not understand, removing commands stop instead of running without it. It applies to `clean`, `uninstall`, `tools`, `installer`, `dupes`, `large` and `agents`; `stats` and `scan` still show the sizes.
 
 ## Features in Detail
 
@@ -211,6 +212,25 @@ $ cmac uninstall raycast
 - System-wide files (`/Library/LaunchDaemons`, privileged helpers) are listed but never removed: they need admin rights.
 - `cmac uninstall -i` opens a full-screen list: tick apps with space, then review the exact files of the ones you picked (`safe` ones come ticked, `review` ones do not), and confirm once. Apps that are running, from Apple or on your ignore list are shown but cannot be ticked. `/` searches, `s` sorts, `o` reverses, `q` leaves without changing anything. `cmac uninstall <app> -i` goes straight to that app's files.
 - `cmac uninstall --orphans` lists data named after apps that are no longer installed. Command-line tools and apps installed elsewhere can look orphaned, so these are `review` items and `--apply` needs `--ids`.
+
+### Command-line tools
+
+`cmac tools` lists what Homebrew, `npm -g`, `uv tool`, `pipx` and `cargo install` installed, plus tools with their own installer (claude, codex, cursor-agent, opencode, bun), with their size and the config and history folders they keep in your home. Without a name it only reads.
+
+```bash
+cmac tools                 # biggest first
+cmac tools --all           # also what was installed only as a dependency
+cmac tools qwen-code       # what removing it would take (changes nothing)
+cmac tools qwen-code --apply    # remove the program, keep its data
+cmac tools -i              # pick tools, then what to remove of each
+```
+
+- A tool from a package manager is removed **by that manager** (`brew uninstall`, `npm uninstall -g`, …), and the plan shows the exact command. **It does not go to the Trash**: install it again to get it back. cmac asks you to type `uninstall`.
+- A tool with its own installer has its files moved to the Trash.
+- Data folders (settings, history, sessions, credentials) are kept unless you pass their id with `--ids` or tick them in `-i`; then they go to the Trash.
+- Refused: tools something else needs, running tools, `node`, `git`, `python`, `npm`, `uv`, `pipx`, `fnm`, `rust` and cmac itself. A tool run as a script (many `npm` ones) may not be detected as running.
+
+Only the `npm` on your PATH is asked, and Homebrew casks are left to `cmac apps`.
 
 ### Installers
 

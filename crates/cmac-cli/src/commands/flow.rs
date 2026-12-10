@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use cmac_api::{CleanOutput, VolumeDto};
 use cmac_core::app::record_history;
 use cmac_core::domain::{CleanPlan, CleanReport, Disposal, Size};
+use cmac_core::rules::tools::PACKAGE;
 use cmac_infra_macos::{FileHistory, volumes_of};
 use std::io::IsTerminal;
 use std::time::SystemTime;
@@ -31,6 +32,8 @@ pub(super) fn run_flow(
     // What was picked on screen is meant to be removed: show all of it, then confirm.
     let applying = a.apply || a.interactive;
     let verbose = a.verbose || a.interactive;
+    // Items a package manager uninstalls: not recoverable, and worth saying so.
+    let packages = plan.items.iter().filter(|i| i.category.id == PACKAGE.id).count();
 
     if !applying {
         if a.json {
@@ -38,7 +41,11 @@ pub(super) fn run_flow(
         } else {
             show_plan(a.verbose);
             if !plan.items.is_empty() {
-                println!("\n Dry run: nothing was changed. Re-run with --apply to move these items to the Trash.");
+                let then = match packages {
+                    0 => "move these items to the Trash",
+                    _ => "uninstall (data is kept unless you pass its id with --ids)",
+                };
+                println!("\n Dry run: nothing was changed. Re-run with --apply to {then}.");
             }
         }
         return Ok(None);
@@ -67,6 +74,17 @@ pub(super) fn run_flow(
     if !a.yes {
         let (n, size) = (plan.items.len(), Size(plan.total()));
         let ok = match disposal {
+            _ if packages > 0 => {
+                let rest = match (plan.items.len() - packages, disposal) {
+                    (0, _) => String::new(),
+                    (n, Disposal::Trash) => format!(" {n} other items go to the Trash."),
+                    (n, Disposal::Permanent) => format!(" {n} other items are PERMANENTLY deleted."),
+                };
+                let ask = format!(
+                    "\n Uninstall {packages} tool(s) with their package manager. They do not go to the Trash.{rest}"
+                );
+                confirm::typed(&ask, "uninstall")
+            }
             Disposal::Trash => confirm::yes_no(&format!("\n Move {n} items ({size}) to the Trash?")),
             Disposal::Permanent => {
                 confirm::typed(&format!("\n PERMANENTLY delete {n} items ({size}). This cannot be undone."), "delete")
@@ -101,7 +119,9 @@ pub(super) fn run_flow(
         print_json(out)?;
     } else {
         render::clean_report(&report);
-        render::free_space(&volumes, report.disposal);
+        // A package manager frees space right away.
+        let freed = if packages > 0 { Disposal::Permanent } else { report.disposal };
+        render::free_space(&volumes, freed);
     }
     Ok(Some(report))
 }

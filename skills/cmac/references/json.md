@@ -50,3 +50,17 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 ## `history --json`
 
 `runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.
+
+## `tools --json`
+
+| Field | Meaning |
+|---|---|
+| `tools[].name`, `via`, `version` | `via` is `brew`, `npm`, `uv`, `pipx`, `cargo` or `own` (its own installer); `version` may be null |
+| `tools[].paths`, `bytes` | Where the program is installed and its size |
+| `tools[].data_paths`, `data_bytes` | Known config, history and cache folders. They may hold sessions and credentials |
+| `tools[].requested` | false if installed only as a dependency (listed with `--all`) |
+| `tools[].needed_by` | Installed Homebrew formulae that depend on it |
+| `skipped[]` | Package managers that could not be asked |
+
+`tools <name> --json` uses the shape of the other removing commands (`mode`, `items[]`, `skipped[]`, `results[]`) with `command: "tools"`. Item categories are `tool-package` (removed by its manager, not recoverable), `tool-files` and `tool-data`. `uninstall_commands[]` lists the commands that manager will run, or ran.
+

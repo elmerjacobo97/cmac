@@ -2,6 +2,7 @@
 
 use cmac_api::VolumeDto;
 use cmac_core::app::IGNORED_REASON;
+use cmac_core::rules::tools::PACKAGE;
 use cmac_core::domain::{CleanPlan, CleanReport, Disposal, DupesPlan, Outcome, Size};
 use comfy_table::{Attribute, Cell, CellAlignment, Color};
 use std::path::Path;
@@ -70,20 +71,28 @@ pub fn clean_plan(plan: &CleanPlan, verbose: bool) {
 }
 
 pub fn clean_report(r: &CleanReport) {
-    let done = r.count(|o| *o == Outcome::Done);
+    let (packages, files): (Vec<_>, Vec<_>) =
+        r.outcomes.iter().filter(|o| o.outcome == Outcome::Done).partition(|o| o.item.category.id == PACKAGE.id);
+    let size = |list: &[&cmac_core::domain::ItemOutcome]| Size(list.iter().map(|o| o.item.size).sum());
     let skipped: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Skipped(_))).collect();
     let failed: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Failed(_))).collect();
 
     println!();
-    let line = match r.disposal {
-        Disposal::Trash => format!(
-            "✔ Moved {done} items ({}) to the Trash. Empty the Trash to reclaim the space.",
-            Size(r.done_bytes())
-        ),
-        Disposal::Permanent => format!("✔ Permanently deleted {done} items ({}).", Size(r.done_bytes())),
-    };
+    let mut lines = Vec::new();
+    if !packages.is_empty() {
+        lines.push(format!("✔ Uninstalled {} tool(s) ({}).", packages.len(), size(&packages)));
+    }
+    if !files.is_empty() || packages.is_empty() {
+        let (done, size) = (files.len(), size(&files));
+        lines.push(match r.disposal {
+            Disposal::Trash => {
+                format!("✔ Moved {done} items ({size}) to the Trash. Empty the Trash to reclaim the space.")
+            }
+            Disposal::Permanent => format!("✔ Permanently deleted {done} items ({size})."),
+        });
+    }
     let mut ok = table();
-    ok.add_row(vec![Cell::new(line).add_attribute(Attribute::Bold).fg(Color::Green)]);
+    ok.add_row(vec![Cell::new(lines.join("\n")).add_attribute(Attribute::Bold).fg(Color::Green)]);
     println!("{ok}");
 
     for (label, list) in [("skipped", &skipped), ("failed", &failed)] {
@@ -100,6 +109,13 @@ pub fn clean_report(r: &CleanReport) {
             t.add_row(vec![format!("{}: {why}", display_name(&o.item.path))]);
         }
         println!("\n{t}");
+    }
+}
+
+/// The package manager commands a `tools` plan stands for.
+pub fn will_run(commands: &[String]) {
+    for c in commands {
+        println!(" Runs: {c}   (not recoverable from the Trash)");
     }
 }
 

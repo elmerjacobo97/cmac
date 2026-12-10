@@ -19,6 +19,8 @@ pub enum Command {
     Clean(CleanArgs),
     /// List installed apps with their size and the data they keep in ~/Library (read-only)
     Apps(AppsArgs),
+    /// List command-line tools and remove one (dry run unless --apply)
+    Tools(ToolsArgs),
     /// Remove an app together with its files in ~/Library (dry run unless --apply)
     Uninstall(UninstallArgs),
     /// Show what cmac has removed (read-only)
@@ -159,6 +161,41 @@ pub enum AppSort {
     LastUsed,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ToolSort {
+    /// Biggest (program plus data) first
+    Size,
+    Name,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ToolVia {
+    Brew,
+    Npm,
+    Uv,
+    Pipx,
+    Cargo,
+    /// The tool's own installer
+    Own,
+}
+
+#[derive(Args)]
+pub struct ToolsArgs {
+    /// Tool to remove. Without it (and without -i), list them all
+    pub name: Option<String>,
+    /// Which install, when a name is there more than once
+    #[arg(long, value_enum, requires = "name")]
+    pub via: Option<ToolVia>,
+    /// List order
+    #[arg(long, value_enum, default_value_t = ToolSort::Size)]
+    pub sort: ToolSort,
+    /// Also show what was installed only because something else needed it
+    #[arg(long)]
+    pub all: bool,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
 #[derive(Args)]
 pub struct AppsArgs {
     #[arg(long, value_enum, default_value_t = AppSort::Size)]
@@ -238,6 +275,7 @@ impl Command {
             Command::Dupes(a) => Some(&a.run),
             Command::Large(a) => Some(&a.run),
             Command::Agents(a) => Some(&a.run),
+            Command::Tools(a) => Some(&a.run),
             _ => None,
         }
     }
@@ -266,6 +304,15 @@ mod tests {
         assert!(!parses("cmac uninstall slack -i --ids c-1"));
         assert!(!parses("cmac uninstall"));
         assert!(!parses("cmac uninstall slack --permanent"));
+    }
+
+    #[test]
+    fn tools_lists_or_removes_one() {
+        assert!(parses("cmac tools"));
+        assert!(parses("cmac tools qwen-code --via brew --apply"));
+        assert!(parses("cmac tools -i"));
+        assert!(!parses("cmac tools --via brew"));
+        assert!(!parses("cmac tools -i --yes"));
     }
 
     #[test]

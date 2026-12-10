@@ -16,9 +16,10 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 3. **Never use `--permanent`** unless the user explicitly asks for permanent deletion. Never empty the Trash for them unless asked (`cmac clean -c trash --apply --permanent`).
 4. **Always pass `--json`** and read the output; never parse the human tables. Never run `-i`: it is a full-screen picker for people (you may suggest it, e.g. `cmac clean -i` or `cmac uninstall -i`, to a user who wants to choose by hand).
 5. **`review` items need item-by-item approval**: Downloads, `~/.cache`, name-matched app leftovers, orphans, duplicates, large files. `safe` items (caches, logs, build output) may be proposed as one batch.
-6. If an uninstall plan says `"running": true`, ask the user to quit the app first; cmac refuses anyway.
-7. Do not work around a refusal (unknown id, protected path, app running, item in use). `clean` lists items that are in use under `skipped` (for example `"in use: Raycast has async.log open"`); tell the user which app to quit if they want that space back. Explain it to the user.
-8. Never edit or delete `~/.config/cmac/ignore`, the user's never-remove list. Items skipped as `protected by your ignore list` stay.
+6. **Removing a tool is not recoverable** when a package manager does it (`uninstall_commands` in the plan): approval is needed tool by tool, and say it does not go to the Trash. Its data folders (`tool-data`) hold history and credentials: ask about each one separately.
+7. If an uninstall plan says `"running": true`, ask the user to quit the app first; cmac refuses anyway.
+8. Do not work around a refusal (unknown id, protected path, app running, item in use). `clean` lists items that are in use under `skipped` (for example `"in use: Raycast has async.log open"`); tell the user which app to quit if they want that space back. Explain it to the user.
+9. Never edit or delete `~/.config/cmac/ignore`, the user's never-remove list. Items skipped as `protected by your ignore list` stay.
 
 ## Workflow
 
@@ -34,6 +35,8 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | Duplicate files? | `cmac dupes ~/Downloads ~/Documents ~/Desktop --json` |
 | Big / old files? | `cmac large ~ --min-size 1GB --json` (`--older-than-days 365`) |
 | Background jobs, broken ones? | `cmac agents --json` |
+| Which command-line tools are installed, and how big? | `cmac tools --json` (`--all` adds dependencies) |
+| What would removing a tool take? | `cmac tools <name> --json` (add `--via` if installed twice) |
 | Old installers (.dmg, .pkg)? | `cmac installer --json` |
 | What did cmac remove before? | `cmac history --json` |
 
@@ -74,6 +77,8 @@ cmac uninstall --orphans --ids c-… --apply --yes --json          # orphans alw
 cmac dupes ~/Downloads --ids c-… --apply --yes --json            # same folders as the dry run
 cmac large ~ --ids c-… --apply --yes --json                      # large always needs --ids
 cmac agents --apply --yes --json                                 # broken user agents only
+cmac tools qwen-code --apply --yes --json                        # program only; data is kept
+cmac tools qwen-code --ids c-…,c-… --apply --yes --json          # only these (program, data)
 ```
 
 `--apply` re-plans against the live disk and only acts on ids that still match, then re-validates every item (protected paths, still the same file, kept copy still identical, app not running…). Ids from a dry run made a while ago are fine; an id that no longer exists is an error, so run the dry run again.

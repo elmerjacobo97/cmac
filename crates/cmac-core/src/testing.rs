@@ -1,6 +1,7 @@
 //! In-memory file system for use-case tests (no real disk access).
 
-use crate::domain::NodeKind;
+use crate::domain::{NodeKind, Via};
+use crate::ports::{Package, PackageInspector, PackageRemover};
 use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
 use crate::domain::HistoryEntry;
 use crate::ports::{HistoryLog, HistoryRead};
@@ -301,5 +302,58 @@ impl HistoryLog for FakeHistoryLog {
 
     fn read(&self) -> io::Result<HistoryRead> {
         Ok(HistoryRead { entries: self.0.lock().unwrap().clone(), unreadable: 0 })
+    }
+}
+
+/// What each package manager would answer.
+#[derive(Default)]
+pub struct FakePackageInspector {
+    installed: HashMap<&'static str, Vec<Package>>,
+    failing: HashSet<&'static str>,
+}
+
+impl FakePackageInspector {
+    pub fn has(&mut self, via: Via, packages: Vec<Package>) {
+        self.installed.insert(via.as_str(), packages);
+    }
+
+    pub fn fails(&mut self, via: Via) {
+        self.failing.insert(via.as_str());
+    }
+}
+
+impl PackageInspector for FakePackageInspector {
+    fn installed(&self, via: Via) -> io::Result<Option<Vec<Package>>> {
+        if self.failing.contains(via.as_str()) {
+            return Err(io::Error::other("simulated failure"));
+        }
+        Ok(self.installed.get(via.as_str()).cloned())
+    }
+}
+
+/// Records what a package manager was asked to uninstall.
+#[derive(Default)]
+pub struct FakePackageRemover {
+    removed: Mutex<Vec<String>>,
+    failing: Mutex<HashSet<String>>,
+}
+
+impl FakePackageRemover {
+    pub fn removed(&self) -> Vec<String> {
+        self.removed.lock().unwrap().clone()
+    }
+
+    pub fn fail_on(&self, name: &str) {
+        self.failing.lock().unwrap().insert(name.into());
+    }
+}
+
+impl PackageRemover for FakePackageRemover {
+    fn uninstall(&self, via: Via, name: &str) -> io::Result<()> {
+        if self.failing.lock().unwrap().contains(name) {
+            return Err(io::Error::other("simulated failure"));
+        }
+        self.removed.lock().unwrap().push(format!("{} {name}", via.as_str()));
+        Ok(())
     }
 }

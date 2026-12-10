@@ -15,12 +15,12 @@ Only the latest release is fixed.
 - cmac removing, or planning to remove, something outside what the command describes
 - Getting around a protected path, the ignore list (`~/.config/cmac/ignore`), the in-use check or the confirmation
 - Following a symlink out of the folder being cleaned
-- Anything that deletes without `--apply` or `-i`, or deletes for good without `--permanent`
+- Anything that deletes without `--apply` or `-i`, or deletes for good without `--permanent` (other than the package uninstall that `cmac tools` announces)
 - Problems in `install.sh`, the release files or the Homebrew formula
 
 ## How cmac protects your files
 
-- Removing commands are dry runs until `--apply` (or a confirmed `-i` pick), and items go to the Trash by default.
+- Removing commands are dry runs until `--apply` (or a confirmed `-i` pick), and items go to the Trash by default. The exception is `cmac tools`: a tool installed by Homebrew, npm, uv, pipx or cargo is removed by that manager, which does not use the Trash.
 - Each item is checked again against the live disk right before it is removed.
 - System folders, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and similar are never removed.
 - Symlinks are not followed. Items in use are skipped by `clean`.

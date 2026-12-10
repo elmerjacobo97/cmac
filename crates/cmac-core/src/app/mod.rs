@@ -13,6 +13,7 @@ mod live;
 mod projects;
 mod scan;
 mod stats;
+mod tools;
 mod walk;
 
 pub use apps::{UninstallError, apply_orphans, apply_uninstall, list_apps, plan_orphans, plan_uninstall, uninstall_blocks};
@@ -22,7 +23,9 @@ pub use large::{LargeOptions, apply_large, plan_large};
 pub use walk::FindError;
 pub use scan::{ScanError, ScanOptions, scan};
 pub use clean::{CleanError, Selection, apply_clean, plan_clean};
+pub(crate) use clean::item_id;
 pub use stats::{StatsOptions, stats};
+pub use tools::{ToolError, apply_tool, find_tool, list_tools, plan_tool, select_items, tool_blocks};
 pub use history::{history, record_history};
 pub use installer::{apply_installers, plan_installers};
 pub use ignore::{Guarded, IGNORED_REASON, IgnoreError, IgnoreList};

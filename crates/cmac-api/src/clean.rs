@@ -18,6 +18,9 @@ pub struct CleanOutput {
     pub results: Vec<CleanResultDto>,
     /// Bytes actually moved/removed (0 for a dry run).
     pub done_bytes: u64,
+    /// `tools` only: the commands package managers will run (or ran).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uninstall_commands: Vec<String>,
     /// The app being uninstalled (`uninstall` only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<AppDto>,
@@ -127,6 +130,7 @@ impl CleanOutput {
                 })
                 .collect(),
             done_bytes: done,
+            uninstall_commands: Vec::new(),
             app: None,
             running: None,
             groups: None,
@@ -150,6 +154,13 @@ impl CleanOutput {
     pub fn agents(mut self, agents: &[Agent]) -> Self {
         self.command = "agents";
         self.agents = Some(agents.iter().map(AgentDto::from).collect());
+        self
+    }
+
+    /// Marks the output as a removal of command-line tools.
+    pub fn tools(mut self, commands: Vec<String>) -> Self {
+        self.command = "tools";
+        self.uninstall_commands = commands;
         self
     }
 

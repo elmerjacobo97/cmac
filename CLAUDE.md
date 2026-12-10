@@ -22,8 +22,8 @@ Try changes against the real disk with dry runs only (no `--apply`). If you have
 - `cmac-core`: all logic. It must not depend on clap, indicatif, serde or the infra crate.
   - `domain/`: pure types.
   - `rules/`: declarative data. This covers the cleanup `CATALOG` (category id, risk, hint, home-relative locations, `CleanPolicy`), app leftover locations, and walker skip lists. New categories and locations are data changes here.
-  - `ports/`: the traits `FileSystem`, `Trasher`, `AppInspector`, `ContentHasher`, `LaunchInspector`, `HistoryLog` and `ProgressSink`.
-  - `app/`: use cases (scan, stats, clean, apps/uninstall/orphans, dupes, large, agents).
+  - `ports/`: the traits `FileSystem`, `Trasher`, `AppInspector`, `ContentHasher`, `LaunchInspector`, `HistoryLog`, `PackageInspector`, `PackageRemover` and `ProgressSink`.
+  - `app/`: use cases (scan, stats, clean, apps/uninstall/orphans, dupes, large, agents, tools).
   - `safety.rs`: `is_protected`.
   - `testing.rs`: fakes for every port. Use-case tests use them and never touch the real disk.
 - `cmac-infra-macos`: the real adapters (std::fs with `st_blocks*512` sizes, Trash, `plist` crate, `ps`, `lsof`, `mdls`, `launchctl`, BLAKE3). Its tests do touch a real temp disk.
@@ -34,7 +34,7 @@ A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api an
 
 ### Removal model (applies to every command that deletes)
 
-1. **Plan, then apply.** Each command has a `plan_*` use case that only reads and returns a `CleanPlan` of `PlanItem`s, and an `apply_*` use case that returns a `CleanReport`. Only the apply functions call the `Trasher` port.
+1. **Plan, then apply.** Each command has a `plan_*` use case that only reads and returns a `CleanPlan` of `PlanItem`s, and an `apply_*` use case that returns a `CleanReport`. Only the apply functions call the `Trasher` port, plus `apply_tool` the `PackageRemover` port (a package manager's uninstall, the one removal that is not recoverable from the Trash).
 2. **No plan file is stored.** Item ids are deterministic: `c-` plus 10 hex chars of FNV-1a(path). Apply re-plans against the live disk, filters by `--ids`, and re-validates every item. The shared checks live in `app/guard.rs` (`check_live`: exists, same kind, not a mount point; `dispose`). Each use case adds its own checks, for example: the app is not running and keeps the same bundle id; a duplicate's kept copy is re-hashed; an agent's plist is re-read; `clean` skips items in use (`app/live.rs`: open files via `lsof`, or the owning app running), and an unknown answer counts as in use.
 3. **Safety lives in core, never in a frontend.** Every removing command also loads the user's ignore list (`~/.config/cmac/ignore`), filters its plan and wraps the `Trasher` in `Guarded` (`app/ignore.rs`); a new command or frontend must do all three. Removed items go to the Trash by default, `--permanent` is opt-in, and permanent deletion never follows symlinks.
 4. **The CLI shares one flow.** Every removing subcommand flattens the shared `ApplyArgs` (`--ids --apply --interactive --permanent --yes --json --verbose`) and goes through `run_flow` in `commands/flow.rs`, which also records the result with `record_history` (any new frontend must do the same). `uninstall --orphans`, `installer` and `large` refuse `--apply` without `--ids`. A new removing command also supports `-i` (`commands/pick.rs`), which only narrows the plan before `run_flow`.

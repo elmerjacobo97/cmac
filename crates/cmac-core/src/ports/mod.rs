@@ -1,6 +1,6 @@
 //! Ports: contracts that infrastructure must implement.
 
-use crate::domain::{NodeKind, ScanIssue};
+use crate::domain::{NodeKind, ScanIssue, Via};
 use crate::domain::HistoryEntry;
 use std::io;
 use std::collections::HashSet;
@@ -124,6 +124,29 @@ pub trait LaunchInspector: Send + Sync {
     fn read_job(&self, plist: &Path) -> io::Result<LaunchJob>;
     /// Labels loaded in the current user's launchd domain.
     fn loaded_labels(&self) -> io::Result<HashSet<String>>;
+}
+
+/// A tool as its package manager reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Package {
+    pub name: String,
+    pub version: Option<String>,
+    pub paths: Vec<PathBuf>,
+    pub requested: bool,
+    /// Names of the packages it depends on.
+    pub needs: Vec<String>,
+}
+
+/// Asks package managers what they installed. Read-only.
+pub trait PackageInspector: Send + Sync {
+    /// `None` when that manager is not on this Mac.
+    fn installed(&self, via: Via) -> io::Result<Option<Vec<Package>>>;
+}
+
+/// The one other way cmac removes something: asking a package manager to. It does not
+/// go through the Trash. Reachable only from `app::apply_tool`.
+pub trait PackageRemover {
+    fn uninstall(&self, via: Via, name: &str) -> io::Result<()>;
 }
 
 /// Progress receiver; each frontend renders it its own way.

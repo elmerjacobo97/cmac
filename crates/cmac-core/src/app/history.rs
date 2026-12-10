@@ -1,7 +1,8 @@
 //! What cmac has removed. Frontends call `record_history` after every apply.
 
-use crate::domain::{CleanReport, History, HistoryEntry, HistoryRun, Outcome};
+use crate::domain::{CleanReport, Disposal, History, HistoryEntry, HistoryRun, Outcome};
 use crate::ports::HistoryLog;
+use crate::rules::tools::PACKAGE;
 use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -21,7 +22,8 @@ pub fn record_history(log: &dyn HistoryLog, command: &str, report: &CleanReport,
             Some(HistoryEntry {
                 at,
                 command: command.to_string(),
-                disposal: report.disposal,
+                // A package manager's uninstall never goes through the Trash.
+                disposal: if o.item.category.id == PACKAGE.id { Disposal::Permanent } else { report.disposal },
                 category: o.item.category.id.to_string(),
                 path: o.item.path.clone(),
                 size: o.item.size,
@@ -53,7 +55,7 @@ pub fn history(log: &dyn HistoryLog, limit: usize) -> io::Result<History> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Disposal, ItemOutcome, NodeKind, PlanItem};
+    use crate::domain::{ItemOutcome, NodeKind, PlanItem};
     use crate::rules::CATALOG;
     use crate::testing::FakeHistoryLog;
 

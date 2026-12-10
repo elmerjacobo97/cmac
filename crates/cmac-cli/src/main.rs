@@ -24,6 +24,7 @@ fn main() -> Result<()> {
         Command::Stats(args) => run_stats(args)?,
         Command::Clean(args) => run_clean(args)?,
         Command::Apps(args) => run_apps(args)?,
+        Command::Tools(args) => run_tools(args)?,
         Command::Uninstall(args) => run_uninstall(args)?,
         Command::Dupes(args) => run_dupes(args)?,
         Command::Large(args) => run_large(args)?,
