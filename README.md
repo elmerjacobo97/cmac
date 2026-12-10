@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh 
 
 ```bash
 # A specific version, a custom folder, and the agent skill in one go
-curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash -s -- --version v0.1.0 --prefix "$HOME/.local/bin" --with-skill
+curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash -s -- --version v0.1.1 --prefix "$HOME/.local/bin" --with-skill
 
 # With Cargo (Rust 1.85+)
 cargo install --git https://github.com/elmerjacobo97/cmac cmac-cli

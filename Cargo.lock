@@ -153,7 +153,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cmac-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cmac-core",
  "serde",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "cmac-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "cmac-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rayon",
  "tempfile",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "cmac-infra-macos"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "cmac-core",

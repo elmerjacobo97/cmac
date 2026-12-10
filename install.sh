@@ -2,7 +2,7 @@
 # Install cmac from the latest GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash
-#   curl -fsSL .../install.sh | bash -s -- --version v0.1.0 --prefix "$HOME/.local/bin" --with-skill
+#   curl -fsSL .../install.sh | bash -s -- --version v0.1.1 --prefix "$HOME/.local/bin" --with-skill
 #
 # Downloads a prebuilt binary, verifies its SHA-256 checksum and copies it to a bin
 # folder. It never uses sudo on its own.
