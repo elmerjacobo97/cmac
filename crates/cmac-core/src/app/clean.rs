@@ -6,7 +6,7 @@
 
 use super::guard::{check_live, dispose};
 use super::live::Liveness;
-use super::projects::find_artifacts;
+use super::projects::{find_artifacts, idle_since};
 use super::scan::{ScanOptions, scan};
 use crate::domain::{
     Category, CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, NodeKind, Outcome, PlanItem, Risk,
@@ -150,6 +150,15 @@ pub fn plan_clean(
                 for root in &sel.projects {
                     let search = find_artifacts(fs, root);
                     for f in search.found.into_iter().filter(|f| f.category.id == cat.id) {
+                        // With --older-than-days, artifacts of projects still being worked on stay.
+                        if let Some(days) = sel.older_than_days
+                            && let Some(project) = f.path.parent()
+                            && !idle_since(fs, project, days_before(sel.now, days))
+                        {
+                            let reason = format!("its project changed in the last {days} days");
+                            plan.skipped.push(Skipped { what: f.path.display().to_string(), reason });
+                            continue;
+                        }
                         candidates.push((f.category, f.path, NodeKind::Dir));
                     }
                 }
@@ -215,8 +224,7 @@ fn collect_children(
     let id = rule.category.id;
     let cutoff = rule
         .old_after_days
-        .map(|d| sel.older_than_days.unwrap_or(d))
-        .map(|d| sel.now.checked_sub(Duration::from_secs(d * 86_400)).unwrap_or(SystemTime::UNIX_EPOCH));
+        .map(|d| days_before(sel.now, sel.older_than_days.unwrap_or(d)));
 
     for rel in rule.locations {
         let root = home.join(rel);
@@ -253,6 +261,10 @@ fn collect_children(
             out.push((rule.category, child.path, child.kind));
         }
     }
+}
+
+fn days_before(now: SystemTime, days: u64) -> SystemTime {
+    now.checked_sub(Duration::from_secs(days.saturating_mul(86_400))).unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 /// Most recent modification time in a subtree (files only; `None` if unknown).

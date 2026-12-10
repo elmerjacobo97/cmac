@@ -112,7 +112,7 @@ pub struct CleanArgs {
     /// Folder to search for project artifacts (node_modules, target/, ...). Repeatable
     #[arg(long = "projects", value_name = "DIR")]
     pub projects: Vec<PathBuf>,
-    /// For age-based categories (Downloads): only items not modified for this many days
+    /// Only items not modified for this many days: Downloads (default 30), and project folders unchanged that long
     #[arg(long, value_name = "DAYS")]
     pub older_than_days: Option<u64>,
     #[command(flatten)]

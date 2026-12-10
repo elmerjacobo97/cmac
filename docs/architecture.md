@@ -45,7 +45,6 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - Downloads age uses the newest mtime in a subtree; unknown mtimes keep the item.
 - Tests: `FakeTrasher` records calls; infra has real-disk tests proving permanent deletion never follows symlinks.
 
-- Not included yet: generic `build/` and `dist/` (too many false positives without per-ecosystem markers).
 
 ## Phase 4 notes
 - `AppInspector` port: `read_bundle` (Info.plist via the `plist` crate, XML or binary), `running_executables` (`ps -axo comm=`), `last_used` (one batched `mdls` call). `FakeAppInspector` for tests.
@@ -93,3 +92,8 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 ## Installers
 - `app/installer.rs` reuses the shared walker (extensions and default folders are data in `rules::files`) and `Liveness`: a mounted `.dmg` shows up as an open file.
 - Flat `.pkg` files are listed; directory-style packages are never walked into or removed.
+
+## More project artifacts
+- `build/` is matched only for Flutter and Gradle (in JavaScript projects it often holds sources, e.g. Electron icons); `dist/` and `Pods/` are `review`.
+- The search never enters `vendor/` or macOS packages: their folders are installed software.
+- `clean --older-than-days` also applies to project artifacts (`projects::idle_since`): anything unreadable or undated counts as recent.

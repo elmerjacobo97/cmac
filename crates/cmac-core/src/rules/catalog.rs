@@ -257,7 +257,23 @@ pub mod projects {
     pub const PYTHON_VENV: Category = cat("project-python-venv", "Python virtualenvs", "Virtual environments inside projects", Risk::Review,
         "Recreatable only if the project has a requirements/lock file.");
 
-    pub const ALL: &[Category] = &[NODE_MODULES, RUST_TARGET, NEXT_BUILD, GRADLE_PROJECT, PYTHON_VENV];
+    pub const GRADLE_BUILD: Category = cat("project-gradle-build", "Gradle build/", "Gradle build output", Risk::Safe,
+        "Rebuilt on the next Gradle build.");
+    pub const FLUTTER_BUILD: Category = cat("project-flutter-build", "Flutter build/", "Flutter build output and tool cache", Risk::Safe,
+        "Rebuilt by `flutter run` / `flutter build`.");
+    pub const SWIFT_BUILD: Category = cat("project-swift-build", "Swift .build/", "Swift Package Manager build output", Risk::Safe,
+        "Rebuilt by `swift build`.");
+    pub const WEB_CACHE: Category = cat("project-web-build", "Web framework output", ".nuxt, .output, .svelte-kit, .turbo and .angular folders", Risk::Safe,
+        "Rebuilt by the next dev or build run.");
+    pub const JS_DIST: Category = cat("project-js-dist", "JavaScript dist/", "dist/ next to a package.json", Risk::Review,
+        "Usually build output, but some projects commit it or keep hand-made files there.");
+    pub const COCOAPODS: Category = cat("project-cocoapods", "CocoaPods Pods/", "Dependencies installed by CocoaPods", Risk::Review,
+        "Restored by `pod install`; some projects commit it.");
+
+    pub const ALL: &[Category] = &[
+        NODE_MODULES, RUST_TARGET, NEXT_BUILD, GRADLE_PROJECT, PYTHON_VENV, GRADLE_BUILD, FLUTTER_BUILD, SWIFT_BUILD,
+        WEB_CACHE, JS_DIST, COCOAPODS,
+    ];
 }
 
 #[cfg(test)]

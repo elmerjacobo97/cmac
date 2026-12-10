@@ -109,7 +109,7 @@ The examples below are shortened. Sizes and items depend on your Mac.
 
 ### Stats
 
-`cmac stats` measures every known category and tells you how safe it is to remove. Add `--projects ~/Code` to include `node_modules`, Rust `target/`, `.next`, `.gradle` and Python virtualenvs.
+`cmac stats` measures every known category and tells you how safe it is to remove. Add `--projects ~/Code` to include build output and dependencies inside projects: `node_modules`, Rust `target/`, Swift `.build/`, Gradle and Flutter `build/`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.angular` and Python virtualenvs, plus `dist/` and CocoaPods `Pods/` as `review`. Each one needs its project marker next to it (`Cargo.toml`, `pubspec.yaml`, …); `vendor/` folders and app bundles are never searched. With `clean --older-than-days N`, projects changed in the last N days are left alone.
 
 ```text
 $ cmac stats
