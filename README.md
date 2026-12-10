@@ -157,6 +157,7 @@ $ cmac clean
 
 $ cmac clean --ids c-b851ce68ff,c-74c3ae4e56 --apply
  ✔ Moved 2 items (5.1 GB) to the Trash. Empty the Trash to reclaim the space.
+ Free space on this Mac: 12.6 GB (unchanged until you empty the Trash)
 ```
 
 Options: `-c/--category ID`, `--projects DIR`, `--older-than-days N` (Downloads, default 30), `--ids`, `--apply`, `--permanent`, `-y/--yes`, `-v`, `--json`.

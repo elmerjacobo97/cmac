@@ -97,3 +97,6 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `build/` is matched only for Flutter and Gradle (in JavaScript projects it often holds sources, e.g. Electron icons); `dist/` and `Pods/` are `review`.
 - The search never enters `vendor/` or macOS packages: their folders are installed software.
 - `clean --older-than-days` also applies to project artifacts (`projects::idle_since`): anything unreadable or undated counts as recent.
+
+## Free space
+- `volumes_of` (infra, `df -kP`) measures the volumes holding the plan's items before and after apply; the CLI prints it and `--json` adds `volumes`. No port: core has no logic that depends on it.

@@ -1,6 +1,7 @@
 use cmac_core::domain::{
     Agent, AgentScope, AgentStatus, History, App, AppsReport, CategoryStat, DupesPlan, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanIssue, ScanReport, Size, StatsReport,
 };
+use cmac_api::VolumeDto;
 use cmac_core::app::IGNORED_REASON;
 use cmac_core::ports::ProgressSink;
 use comfy_table::presets::UTF8_FULL_CONDENSED;
@@ -568,5 +569,19 @@ pub fn history(h: &History, verbose: bool, now: SystemTime) {
     }
     if h.unreadable > 0 {
         println!(" {} unreadable records in the history file were ignored.", h.unreadable);
+    }
+}
+
+/// "Free space on /: 12.6 GB (+1.2 GB)". Moving to the Trash frees nothing, so no gain is shown then.
+pub fn free_space(volumes: &[VolumeDto], disposal: Disposal) {
+    for v in volumes {
+        let name = if v.mount == "/System/Volumes/Data" { "this Mac" } else { &v.mount };
+        let gain = v.free_bytes_after.saturating_sub(v.free_bytes_before);
+        let change = match disposal {
+            Disposal::Permanent if gain > 0 => format!(" (+{})", Size(gain)),
+            Disposal::Permanent => String::new(),
+            Disposal::Trash => " (unchanged until you empty the Trash)".into(),
+        };
+        println!(" Free space on {name}: {}{change}", Size(v.free_bytes_after));
     }
 }

@@ -43,6 +43,10 @@ Extra fields:
 
 Refusals exit with a non-zero status and a one-line message on stderr starting with `Error:` (unknown id, unknown category, app running, `--apply` without `--yes` outside a terminal, `--ids` required, refused folder). No JSON is printed in that case.
 
+## Free space after `--apply`
+
+`volumes[]`: `mount`, `free_bytes_before`, `free_bytes_after` for each volume the items were on. After a Trash run they barely differ: the space comes back only when the Trash is emptied.
+
 ## `history --json`
 
 `runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.

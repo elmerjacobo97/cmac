@@ -7,6 +7,7 @@ mod hash;
 mod history;
 mod launch;
 mod trash;
+mod volumes;
 
 pub use apps::MacAppInspector;
 pub use config::{ignore_path, read_ignore_file};
@@ -15,6 +16,7 @@ pub use hash::Blake3Hasher;
 pub use history::FileHistory;
 pub use launch::MacLaunchInspector;
 pub use trash::MacTrasher;
+pub use volumes::{Volume, volumes_of};
 
 /// Directories that only duplicate data already reachable through firmlinks
 /// (`/Users`, `/Applications`, ... live on the Data volume and also appear under

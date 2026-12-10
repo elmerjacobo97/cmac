@@ -6,7 +6,7 @@ mod skill;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs, HistoryArgs, InstallerArgs};
-use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
+use cmac_api::{AppsOutput, CleanOutput, VolumeDto, HistoryOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
     apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList, apply_installers, plan_installers,
@@ -15,7 +15,7 @@ use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
 use cmac_core::rules::files::INSTALLER_DIRS;
-use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem, ignore_path, read_ignore_file};
+use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem, ignore_path, read_ignore_file, volumes_of};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -477,16 +477,30 @@ fn run_flow(
         }
     }
 
+    let paths: Vec<&std::path::Path> = plan.items.iter().map(|i| i.path.as_path()).collect();
+    let before = volumes_of(&paths);
     let report = apply(disposal);
+    // The items are gone now, so measure again by mount point.
+    let after = volumes_of(&before.iter().map(|v| v.mount.as_str()).collect::<Vec<_>>());
+    let volumes: Vec<VolumeDto> = before
+        .iter()
+        .filter_map(|b| {
+            let a = after.iter().find(|a| a.mount == b.mount)?;
+            Some(VolumeDto { mount: b.mount.clone(), free_bytes_before: b.free_bytes, free_bytes_after: a.free_bytes })
+        })
+        .collect();
     // The items are already gone: a history that cannot be written is a warning, not a failure.
     let log = FileHistory::in_home(&home()?);
     if let Err(e) = record_history(&log, command, &report, SystemTime::now()) {
         eprintln!("warning: could not write the history to {}: {e}", log.path().display());
     }
     if a.json {
-        print_json(output(Some(&report)))?;
+        let mut out = output(Some(&report));
+        out.volumes = Some(volumes);
+        print_json(out)?;
     } else {
         render::clean_report(&report);
+        render::free_space(&volumes, report.disposal);
     }
     Ok(Some(report))
 }

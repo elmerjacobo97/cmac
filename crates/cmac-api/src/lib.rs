@@ -182,6 +182,16 @@ pub struct CleanOutput {
     /// Every launch job found (`agents` only); `items` holds the removable broken ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agents: Option<Vec<AgentDto>>,
+    /// Free space of the volumes touched (after `--apply` only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volumes: Option<Vec<VolumeDto>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VolumeDto {
+    pub mount: String,
+    pub free_bytes_before: u64,
+    pub free_bytes_after: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -273,6 +283,7 @@ impl CleanOutput {
             running: None,
             groups: None,
             agents: None,
+            volumes: None,
         }
     }
 
