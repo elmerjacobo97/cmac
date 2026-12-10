@@ -2,17 +2,14 @@
 class Cmac < Formula
   desc "Analyze and clean up disk space on your Mac from the terminal"
   homepage "https://github.com/elmerjacobo97/cmac"
-  version "@VERSION@"
   license "MIT"
 
   depends_on :macos
 
-  on_arm do
+  if Hardware::CPU.arm?
     url "https://github.com/elmerjacobo97/cmac/releases/download/v@VERSION@/cmac-aarch64-apple-darwin.tar.gz"
     sha256 "@SHA_ARM@"
-  end
-
-  on_intel do
+  else
     url "https://github.com/elmerjacobo97/cmac/releases/download/v@VERSION@/cmac-x86_64-apple-darwin.tar.gz"
     sha256 "@SHA_INTEL@"
   end
