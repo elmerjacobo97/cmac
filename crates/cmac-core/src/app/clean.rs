@@ -4,6 +4,7 @@
 //! live file system right before acting, so a stale or hand-edited plan cannot reach
 //! a protected path.
 
+use super::guard::{check_live, dispose};
 use super::projects::find_artifacts;
 use super::scan::{ScanOptions, scan};
 use crate::domain::{
@@ -268,20 +269,7 @@ fn check_item(fs: &dyn FileSystem, home: &Path, roots: &[PathBuf], rules: &[Rule
     if rules.iter().flat_map(|r| r.locations).any(|l| home.join(l) == item.path) {
         return Err("is a category location itself; only its contents may be removed".into());
     }
-    let now = match fs.stat(&item.path) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("no longer exists".into()),
-        Err(e) => return Err(format!("cannot stat: {e}")),
-    };
-    if now.kind != item.kind {
-        return Err("changed type since the plan was made".into());
-    }
-    // Never cross a mount point: a different device than the parent means another volume is mounted here.
-    if let (Some(me), Some(parent)) = (now.id, item.path.parent().and_then(|p| fs.stat(p).ok()).and_then(|p| p.id))
-        && me.dev != parent.dev
-    {
-        return Err("is a mount point".into());
-    }
+    check_live(fs, item)?;
     Ok(())
 }
 
@@ -303,16 +291,7 @@ pub fn apply_clean(
         .map(|item| {
             let outcome = match check_item(fs, home, &roots, rules, item) {
                 Err(why) => Outcome::Skipped(why),
-                Ok(()) => {
-                    let r = match disposal {
-                        Disposal::Trash => trasher.trash(&item.path),
-                        Disposal::Permanent => trasher.remove_permanently(&item.path),
-                    };
-                    match r {
-                        Ok(()) => Outcome::Done,
-                        Err(e) => Outcome::Failed(e.to_string()),
-                    }
-                }
+                Ok(()) => dispose(trasher, item, disposal),
             };
             ItemOutcome { item: item.clone(), outcome }
         })

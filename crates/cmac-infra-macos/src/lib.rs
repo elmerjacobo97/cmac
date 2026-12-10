@@ -1,8 +1,10 @@
-//! Adaptadores reales para macOS que implementan los puertos de `cmac-core`.
+//! Real macOS adapters implementing the `cmac-core` ports.
 
+mod apps;
 mod fs;
 mod trash;
 
+pub use apps::MacAppInspector;
 pub use fs::StdFileSystem;
 pub use trash::MacTrasher;
 

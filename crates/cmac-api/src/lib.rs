@@ -1,7 +1,8 @@
 //! Versioned data contract shared by the CLI, MCP, GUI and the agent skill.
 //! Domain types carry no serde; they are converted to stable DTOs here.
 
-use cmac_core::domain::{CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanReport, StatsReport};
+use cmac_core::domain::{App, AppsReport, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanReport, StatsReport, UninstallPlan};
+use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 /// Bump when the JSON shape changes in an incompatible way.
@@ -169,6 +170,12 @@ pub struct CleanOutput {
     pub results: Vec<CleanResultDto>,
     /// Bytes actually moved/removed (0 for a dry run).
     pub done_bytes: u64,
+    /// The app being uninstalled (`uninstall` only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppDto>,
+    /// The app was running when planned; apply refuses until it quits (`uninstall` only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -256,6 +263,80 @@ impl CleanOutput {
                 })
                 .collect(),
             done_bytes: done,
+            app: None,
+            running: None,
+        }
+    }
+
+    /// Same shape for another command (`uninstall`, `orphans`).
+    pub fn command(mut self, command: &'static str) -> Self {
+        self.command = command;
+        self
+    }
+
+    /// Marks the output as an uninstall of `up.app`.
+    pub fn uninstall(mut self, up: &UninstallPlan) -> Self {
+        self.command = "uninstall";
+        self.app = Some(AppDto::from(&up.app));
+        self.running = Some(up.running);
+        self
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AppDto {
+    pub name: String,
+    pub bundle_id: String,
+    pub version: Option<String>,
+    pub path: String,
+    /// Size of the .app bundle.
+    pub bytes: u64,
+    /// Size of its files in ~/Library.
+    pub leftover_bytes: u64,
+    /// Last opened (Spotlight), seconds since the Unix epoch; null when unknown.
+    pub last_used_unix: Option<u64>,
+    /// Best estimate of last use: the later of `last_used_unix` and the newest change to its data.
+    pub last_active_unix: Option<u64>,
+}
+
+fn unix(t: SystemTime) -> Option<u64> {
+    t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+impl From<&App> for AppDto {
+    fn from(a: &App) -> Self {
+        Self {
+            name: a.name.clone(),
+            bundle_id: a.bundle_id.clone(),
+            version: a.version.clone(),
+            path: a.path.to_string_lossy().into_owned(),
+            bytes: a.size,
+            leftover_bytes: a.leftover_size,
+            last_used_unix: a.last_used.and_then(unix),
+            last_active_unix: a.last_active.and_then(unix),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AppsOutput {
+    pub schema_version: u32,
+    pub command: &'static str,
+    /// Biggest total footprint first.
+    pub apps: Vec<AppDto>,
+    /// Apps + leftovers of the listed apps.
+    pub total_bytes: u64,
+    pub issues: Vec<IssueDto>,
+}
+
+impl AppsOutput {
+    pub fn new(r: &AppsReport, apps: &[&App]) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            command: "apps",
+            apps: apps.iter().map(|a| AppDto::from(*a)).collect(),
+            total_bytes: apps.iter().map(|a| a.size + a.leftover_size).sum(),
+            issues: issues_dto(&r.issues),
         }
     }
 }

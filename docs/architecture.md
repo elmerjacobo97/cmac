@@ -6,10 +6,10 @@ Cargo workspace using a hexagonal (ports & adapters) architecture.
 frontends (cmac-cli, future cmac-mcp / cmac-gui)
       | use
       v
-cmac-core::app  (use cases: scan, ...)  -->  cmac-core::domain (pure types)
+cmac-core::app  (use cases: scan, stats, clean, apps, ...)  -->  cmac-core::domain (pure types)
       | depend on
       v
-cmac-core::ports (traits: FileSystem, ProgressSink, ...)
+cmac-core::ports (traits: FileSystem, Trasher, AppInspector, ProgressSink)
       ^ implemented by
 cmac-infra-macos (std::fs, st_blocks, Trash, plist, ...)
 
@@ -46,3 +46,13 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - Tests: `FakeTrasher` records calls; infra has real-disk tests proving permanent deletion never follows symlinks.
 
 - Not included yet: generic `build/` and `dist/` (too many false positives without per-ecosystem markers).
+
+## Phase 4 notes
+- `AppInspector` port: `read_bundle` (Info.plist via the `plist` crate, XML or binary), `running_executables` (`ps -axo comm=`), `last_used` (one batched `mdls` call). `FakeAppInspector` for tests.
+- `rules::apps` is data: leftover locations (each a `Category`, `by_name` where folders may be named after the app), system locations (report only), generic names, app dirs.
+- Matching (`app/apps.rs`): strip `.plist`/`.savedState`/`.binarycookies`, a 10-char team prefix and `group.`/`groups.`/`systemgroup.`; claim when equal to the bundle id or followed by `.`; most specific installed bundle id wins; names only in `by_name` locations.
+- Uninstall reuses `CleanPlan`/`PlanItem`/`CleanReport`, so rendering and the JSON shape are shared with `clean`. Bundle first; a failed bundle keeps the leftovers.
+- `app/guard.rs` holds the live checks (exists, same kind, not a mount point) and the dispose step shared by all apply use cases.
+- Apply re-validates the app record (still in an app dir, same bundle id, not Apple, not running) and each leftover (direct child of a known location, inside home, still named after the app).
+- Orphans: bundle-id-shaped names no installed app or vendor accounts for; plain files only when `.plist`/`.binarycookies`; Apple namespaces (`com.apple`, `is.workflow`, `tvappservices`) and `homebrew.` excluded. The CLI requires `--ids` to apply.
+- `last_active` = max(Spotlight last-opened, newest mtime of the app's leftover entries).

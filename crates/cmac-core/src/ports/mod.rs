@@ -45,6 +45,25 @@ pub trait Trasher {
     fn remove_permanently(&self, path: &Path) -> io::Result<()>;
 }
 
+/// What cmac needs from an app bundle's `Contents/Info.plist`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleInfo {
+    pub bundle_id: String,
+    /// `CFBundleDisplayName` or `CFBundleName`.
+    pub display_name: Option<String>,
+    /// `CFBundleShortVersionString`.
+    pub version: Option<String>,
+}
+
+/// Read-only questions about installed apps.
+pub trait AppInspector: Send + Sync {
+    fn read_bundle(&self, app: &Path) -> io::Result<BundleInfo>;
+    /// Absolute paths of the executables of running processes.
+    fn running_executables(&self) -> io::Result<Vec<PathBuf>>;
+    /// When each app was last opened (Spotlight). Best effort: `None` when unknown.
+    fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>>;
+}
+
 /// Progress receiver; each frontend renders it its own way.
 pub trait ProgressSink: Send + Sync {
     fn on_dir_scanned(&self, dirs_so_far: u64, current: &Path);

@@ -1,7 +1,7 @@
 //! In-memory file system for use-case tests (no real disk access).
 
 use crate::domain::NodeKind;
-use crate::ports::{DirListing, FileId, FileSystem, FsEntry, Trasher};
+use crate::ports::{AppInspector, BundleInfo, DirListing, FileId, FileSystem, FsEntry, Trasher};
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -153,5 +153,45 @@ impl Trasher for FakeTrasher {
         self.check(path)?;
         self.removed.lock().unwrap().push(path.to_path_buf());
         Ok(())
+    }
+}
+
+/// Bundles, running processes and last-used dates, all in memory.
+#[derive(Default)]
+pub struct FakeAppInspector {
+    bundles: HashMap<PathBuf, BundleInfo>,
+    running: Mutex<Vec<PathBuf>>,
+    last_used: HashMap<PathBuf, SystemTime>,
+}
+
+impl FakeAppInspector {
+    pub fn app(&mut self, path: &str, bundle_id: &str, display_name: Option<&str>) {
+        self.bundles.insert(
+            path.into(),
+            BundleInfo { bundle_id: bundle_id.into(), display_name: display_name.map(Into::into), version: Some("1.0".into()) },
+        );
+    }
+
+    /// Simulates a running process with this executable.
+    pub fn run(&self, executable: &str) {
+        self.running.lock().unwrap().push(executable.into());
+    }
+
+    pub fn used(&mut self, path: &str, when: SystemTime) {
+        self.last_used.insert(path.into(), when);
+    }
+}
+
+impl AppInspector for FakeAppInspector {
+    fn read_bundle(&self, app: &Path) -> io::Result<BundleInfo> {
+        self.bundles.get(app).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    fn running_executables(&self) -> io::Result<Vec<PathBuf>> {
+        Ok(self.running.lock().unwrap().clone())
+    }
+
+    fn last_used(&self, apps: &[PathBuf]) -> Vec<Option<SystemTime>> {
+        apps.iter().map(|a| self.last_used.get(a).copied()).collect()
     }
 }

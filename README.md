@@ -1,8 +1,8 @@
 # cmac
 
-A command-line tool written in Rust to find out what is eating your Mac's disk space and, soon, to clean it up safely. No GUI, no web interface: just a fast CLI with human-readable tables and a stable JSON output that scripts and AI agents can consume.
+A command-line tool written in Rust to find out what is eating your Mac's disk space, clean it up safely and uninstall apps together with the files they leave behind. No GUI, no web interface: just a fast CLI with human-readable tables and a stable JSON output that scripts and AI agents can consume.
 
-> **Status:** early development. `scan` and `stats` are read-only. `clean` is the only command that changes your disk, and it does nothing unless you pass `--apply`.
+> **Status:** early development. `scan`, `stats` and `apps` are read-only. `clean` and `uninstall` are the only commands that change your disk, and they do nothing unless you pass `--apply`.
 
 ## Features
 
@@ -11,7 +11,7 @@ A command-line tool written in Rust to find out what is eating your Mac's disk s
 | 1 | `cmac scan`: disk usage analyzer (what takes the most space) | Done |
 | 2 | `cmac stats`: reclaimable space by known category, with risk levels | Done |
 | 3 | `cmac clean`: plan, then apply (moves to Trash, dry-run by default) | Done |
-| 4 | `cmac apps` / `cmac uninstall`: app uninstaller that finds leftovers in `~/Library` | Planned |
+| 4 | `cmac apps` / `cmac uninstall`: app uninstaller that finds leftovers in `~/Library` | Done |
 | 5 | Duplicates, large/old files, launch agents | Planned |
 | 6 | Agent skill (`SKILL.md`) so an AI agent can decide what to clean, with your approval | Planned |
 | 7 | MCP server and a visual frontend | Planned |
@@ -162,13 +162,53 @@ How it works:
 - The Trash category can only be emptied with `--permanent`.
 - Quit apps first: removing the cache of a running app can make it misbehave until restart.
 
+### `cmac apps`: installed apps and their footprint
+
+```sh
+cmac apps                          # biggest footprint (app + its data) first
+cmac apps --sort last-used         # least recently active first
+cmac apps --unused-days 90         # only apps not active for 90+ days
+```
+
+Lists apps in `/Applications` and `~/Applications` (plus one level of subfolders) with the size of the `.app`, the size of the data it keeps in `~/Library` (**DATA**) and when it was last active. **LAST ACTIVE** is the later of Spotlight's last-opened date (often missing) and the newest change to the app's data, so it is an estimate. Options: `--sort size|name|last-used`, `--unused-days <N>`, `--json`.
+
+### `cmac uninstall`: remove an app and its leftovers
+
+```sh
+cmac uninstall notion                      # dry run: the app plus every file it left in ~/Library
+cmac uninstall com.raycast.macos           # by bundle id
+cmac uninstall ~/Applications/Foo.app      # by path
+cmac uninstall notion --apply              # move them all to the Trash (asks first)
+cmac uninstall notion --ids c-898b3e326c --apply   # only some items
+cmac uninstall --orphans                   # data left by apps that are no longer installed
+cmac uninstall --orphans --ids c-3e008b0566 --apply
+```
+
+Same flags as `clean`: `--ids`, `--apply`, `--permanent`, `-y/--yes`, `--json`, `-v`.
+
+How leftovers are found: cmac reads the app's bundle id from `Contents/Info.plist` and looks at the **direct children** of `~/Library/{Application Support, Caches, Preferences, Preferences/ByHost, Containers, Group Containers, Logs, Saved Application State, HTTPStorages, WebKit, Cookies, LaunchAgents, Application Scripts}`:
+- **By bundle id** (`safe`): `com.foo.app`, `com.foo.app.helper`, `com.foo.app.plist`, `com.foo.app.savedState`, `com.foo.app.binarycookies`, team-prefixed group containers (`ABCDE12345.com.foo.app.shared`), `group.com.foo.app`. The most specific bundle id wins, so `com.foo` never takes `com.foo.bar`'s files.
+- **By app name** (`review`, only in Application Support, Caches and Logs): e.g. `Application Support/Notion`. Generic vendor names (`Google`, `Adobe`, `Microsoft`, ...) are never matched.
+- **System-wide files** (`/Library/LaunchDaemons`, `/Library/PrivilegedHelperTools`, ...) are listed as skipped: they need admin rights and cmac does not remove them.
+
+Safety:
+- Apple apps (`com.apple.*`) are refused. The app must not be running (checked again right before removing).
+- The `.app` is moved first; if that fails (for example an app installed by another user), its data is kept so the app keeps working.
+- If two copies of the same app are installed, their shared data is kept.
+- On apply, every leftover must still be a direct child of one of the folders above and still be named after the app.
+- `--orphans` lists data named after a bundle id that no installed app accounts for (Apple, Homebrew and the vendors of installed apps are excluded). It may still belong to a command-line tool or an app installed elsewhere, so items are `review` and `--apply` requires `--ids`.
+- Removed launch agents stay loaded until you log out.
+
 ## JSON output
 
 Every command supports `--json`. The output carries a `schema_version` (currently `1`) and a `command` field; the shape only changes incompatibly when `schema_version` is bumped. Errors that did not stop the run (for example permission denied) are reported in `issues` with a `permission_denied` flag.
 
 ```sh
 cmac stats --json | jq '.categories[] | {id, risk, bytes}'
+cmac apps --json | jq '.apps[] | {name, bytes, leftover_bytes, last_active_unix}'
 ```
+
+`uninstall --json` has the same shape as `clean --json` (`command: "uninstall"`) plus an `app` object and a `running` flag; `uninstall --orphans --json` uses `command: "orphans"`.
 
 ## Architecture
 
@@ -177,7 +217,7 @@ A Cargo workspace using a hexagonal (ports and adapters) layout, so new frontend
 ```
 crates/
   cmac-core         domain types, ports (traits), use cases, rules catalog, safety
-  cmac-infra-macos  real adapters: std::fs, on-disk sizes, mtimes
+  cmac-infra-macos  real adapters: std::fs, on-disk sizes, Trash, Info.plist, ps, Spotlight
   cmac-api          serde DTOs and the versioned JSON contract
   cmac-cli          the `cmac` binary (clap, tables, progress)
 ```
@@ -186,8 +226,8 @@ Dependencies point inward: `cmac-cli -> cmac-core::app -> cmac-core::domain`. `c
 
 ### Safety
 
-- `scan` and `stats` are read-only. `clean` is a dry run unless `--apply` is given.
-- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via `app::apply_clean`.
+- `scan`, `stats` and `apps` are read-only. `clean` and `uninstall` are dry runs unless `--apply` is given.
+- All removal goes through one adapter (`cmac-infra-macos::MacTrasher`), reachable from core only via `app::apply_clean`, `app::apply_uninstall` and `app::apply_orphans`.
 - Before touching each item, `apply_clean` re-checks the live disk and refuses anything that: is a protected path (`/System`, `/Applications`, `~`, `~/Library`, `~/Documents`, `~/.ssh`, ...), is not strictly inside your home or a `--projects` folder (no `..` traversal, no `/Users/me2` prefix tricks), is a category location itself, changed type since the plan, or is a mount point.
 - Symlinks are never followed: a symlinked location is skipped, a symlink inside a tree is removed as a link, and permanent deletion never reaches a link's target (tested).
 - Permanent deletion needs `--apply --permanent`, plus typing `delete` in a terminal (or `--yes`).
@@ -209,6 +249,8 @@ Conventions: code, comments and CLI output are in English. Use cases return data
 - `--projects` over very large trees can take a while (about 30 s for ~140 GB of projects).
 - Generic `build/` and `dist/` folders are not detected yet (too many false positives).
 - The age of Downloads files uses modification time, which can understate how old a download is if it was moved or edited.
+- `uninstall` does not remove system-wide files (they need admin rights), apps installed outside `/Applications` and `~/Applications`, or Apple apps. Apps whose `.app` is a symlink (Safari) are not listed.
+- LAST ACTIVE is an estimate: Spotlight often has no last-opened date, and data can change while an app is not in use (background helpers).
 
 ## License
 

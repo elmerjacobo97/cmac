@@ -1,4 +1,4 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use cmac_core::domain::Size;
 use std::path::PathBuf;
 
@@ -17,6 +17,10 @@ pub enum Command {
     Stats(StatsArgs),
     /// Plan what to clean and, with --apply, move it to the Trash
     Clean(CleanArgs),
+    /// List installed apps with their size and the data they keep in ~/Library (read-only)
+    Apps(AppsArgs),
+    /// Remove an app together with its files in ~/Library (dry run unless --apply)
+    Uninstall(UninstallArgs),
 }
 
 #[derive(Args)]
@@ -62,15 +66,22 @@ pub struct CleanArgs {
     /// Category to clean (see `cmac stats` ids). Repeatable. Default: every `safe` category
     #[arg(short, long = "category", value_name = "ID")]
     pub categories: Vec<String>,
-    /// Only these items, by id from a previous dry run (comma separated or repeated)
-    #[arg(long, value_name = "ID", value_delimiter = ',')]
-    pub ids: Vec<String>,
     /// Folder to search for project artifacts (node_modules, target/, ...). Repeatable
     #[arg(long = "projects", value_name = "DIR")]
     pub projects: Vec<PathBuf>,
     /// For age-based categories (Downloads): only items not modified for this many days
     #[arg(long, value_name = "DAYS")]
     pub older_than_days: Option<u64>,
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+/// Flags shared by every command that can remove things.
+#[derive(Args)]
+pub struct ApplyArgs {
+    /// Only these items, by id from a previous dry run (comma separated or repeated)
+    #[arg(long, value_name = "ID", value_delimiter = ',')]
+    pub ids: Vec<String>,
     /// Actually remove the items. Without it, nothing is touched (dry run)
     #[arg(long)]
     pub apply: bool,
@@ -86,4 +97,37 @@ pub struct CleanArgs {
     /// List every item instead of the top 15
     #[arg(short, long)]
     pub verbose: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum AppSort {
+    /// Biggest footprint (app + data) first
+    Size,
+    Name,
+    /// Least recently active first
+    LastUsed,
+}
+
+#[derive(Args)]
+pub struct AppsArgs {
+    #[arg(long, value_enum, default_value_t = AppSort::Size)]
+    pub sort: AppSort,
+    /// Only apps not active for at least this many days (Spotlight's last-opened date or the newest change to their data)
+    #[arg(long, value_name = "DAYS")]
+    pub unused_days: Option<u64>,
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct UninstallArgs {
+    /// App name, bundle id, or path to the .app
+    #[arg(required_unless_present = "orphans", conflicts_with = "orphans")]
+    pub app: Option<String>,
+    /// Instead of an app: data left by apps that are no longer installed (--apply needs --ids)
+    #[arg(long)]
+    pub orphans: bool,
+    #[command(flatten)]
+    pub run: ApplyArgs,
 }
