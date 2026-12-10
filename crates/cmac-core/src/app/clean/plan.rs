@@ -12,6 +12,7 @@ use crate::domain::{Category, CleanPlan, CleanPolicy, Disposal, NodeKind, PlanIt
 use crate::ports::{AppInspector, FileSystem, FsEntry, ProgressSink};
 use crate::rules::Rule;
 
+use super::shared::{check_store, links_into_store};
 use super::*;
 
 pub fn plan_clean(
@@ -117,7 +118,7 @@ pub fn plan_clean(
         .into_par_iter()
         .filter_map(|(category, path, kind)| {
             let size = scan(fs, &path, &leaf, progress).ok()?.total_size;
-            (size > 0).then(|| PlanItem { id: item_id(&path), category, path, size, kind })
+            (size > 0 || links_into_store(fs, home, &path)).then(|| PlanItem { id: item_id(&path), category, path, size, kind })
         })
         .collect();
     items.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
@@ -135,6 +136,16 @@ pub fn plan_clean(
     // ---- 6. leave out what is in use (open files, or the owning app is running)
     let live = Liveness::probe(fs, inspector, home, &items);
     items.retain(|i| match live.check(&i.path) {
+        Ok(()) => true,
+        Err(reason) => {
+            plan.skipped.push(Skipped { what: i.path.display().to_string(), reason });
+            false
+        }
+    });
+
+    // ---- 7. leave out a shared store while something that uses it stays
+    let leaving: BTreeSet<PathBuf> = items.iter().map(|i| i.path.clone()).collect();
+    items.retain(|i| match check_store(fs, home, &i.path, &leaving) {
         Ok(()) => true,
         Err(reason) => {
             plan.skipped.push(Skipped { what: i.path.display().to_string(), reason });

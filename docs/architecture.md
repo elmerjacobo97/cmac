@@ -104,3 +104,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 ## Interactive picker
 - `cmac-cli/src/picker/` (ratatui) only returns which rows were ticked. `-i` narrows the plan to them (`commands/pick.rs`; `uninstall_pick.rs` for apps) and goes through the same confirmation and `apply_*` as `--apply`. `Selection.every_risk` lets `clean -i` offer `review` categories.
 - `uninstall_blocks` (core) tells a frontend up front which apps cannot be uninstalled; plan and apply still enforce it.
+
+## Shared stores
+
+Some caches keep file contents in one folder that sibling folders symlink into (`~/.cache/huggingface/hub/blobs`). Such a store (`SHARED_STORES` in `rules/catalog.rs`) is planned and removed only together with every folder that links into it. `apply_clean` removes stores last and re-checks against what actually left, so an unticked, ignored, in-use or failed folder keeps the store. Linking folders are listed even at 0 B, otherwise the store could never go.

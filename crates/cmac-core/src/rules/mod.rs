@@ -4,4 +4,4 @@ pub mod apps;
 mod catalog;
 pub mod files;
 
-pub use catalog::{CATALOG, OWNED_BY_APP, Rule, projects};
+pub use catalog::{CATALOG, OWNED_BY_APP, Rule, SHARED_STORES, projects};

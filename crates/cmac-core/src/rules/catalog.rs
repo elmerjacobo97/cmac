@@ -15,6 +15,9 @@ const fn cat(id: &'static str, name: &'static str, description: &'static str, ri
     Category { id, name, description, risk, hint }
 }
 
+/// Folders that items next to them link into (see `app/clean/shared.rs`).
+pub static SHARED_STORES: &[&str] = &[".cache/huggingface/hub/blobs"];
+
 pub static CATALOG: &[Rule] = &[
     Rule {
         category: cat("user-caches", "App caches", "Per-app caches in ~/Library/Caches", Risk::Safe,
@@ -165,7 +168,7 @@ pub static CATALOG: &[Rule] = &[
     },
     Rule {
         category: cat("huggingface-models", "Hugging Face models", "Models downloaded from Hugging Face", Risk::Review,
-            "Large and slow to download again."),
+            "Large and slow to download again. `blobs` is shared and only goes together with the models that use it."),
         locations: &[".cache/huggingface/hub", ".cache/huggingface/xet"],
         old_after_days: None,
         clean: CleanPolicy::Contents,

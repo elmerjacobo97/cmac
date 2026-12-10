@@ -7,6 +7,7 @@
 mod sources;
 mod plan;
 mod apply;
+mod shared;
 #[cfg(test)]
 mod tests;
 

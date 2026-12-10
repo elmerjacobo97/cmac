@@ -384,3 +384,67 @@ fn every_risk_offers_review_items_but_still_not_the_trash() {
     assert!(all.items.len() > safe_only.items.len());
     assert!(all.items.iter().all(|i| i.category.id != "trash"));
 }
+
+const HUB: &str = "/Users/me/.cache/huggingface/hub";
+
+/// A shared store, a repo that links into it and a repo with its own files.
+fn hugging_face() -> FakeFileSystem {
+    let mut fs = base();
+    fs.dir("/Users/me/.cache/huggingface", 0);
+    fs.dir(HUB, 0);
+    fs.dir(&format!("{HUB}/blobs"), 0);
+    fs.file(&format!("{HUB}/blobs/abc"), 50_000);
+    fs.dir(&format!("{HUB}/models--org--linked"), 0);
+    fs.dir(&format!("{HUB}/models--org--linked/blobs"), 0);
+    fs.symlink(&format!("{HUB}/models--org--linked/blobs/abc"), 0);
+    fs.dir(&format!("{HUB}/models--org--own"), 0);
+    fs.dir(&format!("{HUB}/models--org--own/blobs"), 0);
+    fs.file(&format!("{HUB}/models--org--own/blobs/def"), 7_000);
+    fs
+}
+
+fn hub_selection() -> Selection {
+    Selection { categories: vec!["huggingface-models".into()], ..sel() }
+}
+
+#[test]
+fn shared_store_is_planned_with_its_users_even_empty_ones() {
+    let p = plan(&hugging_face(), &hub_selection()).unwrap();
+    assert_eq!(names(&p).len(), 3);
+}
+
+#[test]
+fn shared_store_alone_is_left_out_of_the_plan() {
+    let id = item_id(Path::new(&format!("{HUB}/blobs")));
+    let p = plan(&hugging_face(), &Selection { ids: Some(vec![id]), ..hub_selection() }).unwrap();
+    assert!(p.items.is_empty());
+    assert!(p.skipped[0].reason.contains("org/linked"), "{}", p.skipped[0].reason);
+}
+
+#[test]
+fn apply_removes_the_store_after_its_users() {
+    let fs = hugging_face();
+    let p = plan(&fs, &hub_selection()).unwrap();
+    let t = FakeTrasher::default();
+    apply(&fs, &t, &p, Disposal::Trash);
+    assert_eq!(t.trashed().len(), 3);
+    assert_eq!(t.trashed().last().unwrap(), Path::new(&format!("{HUB}/blobs")));
+}
+
+#[test]
+fn apply_keeps_the_store_if_a_user_stays() {
+    let fs = hugging_face();
+    let full = plan(&fs, &hub_selection()).unwrap();
+    // Picked on screen without the repo that links into the store.
+    let mut narrowed = full.clone();
+    narrowed.items.retain(|i| !i.path.ends_with("models--org--linked"));
+    let t = FakeTrasher::default();
+    apply(&fs, &t, &narrowed, Disposal::Trash);
+    assert_eq!(t.trashed(), vec![PathBuf::from(format!("{HUB}/models--org--own"))]);
+
+    // Picked, but its removal failed.
+    let t = FakeTrasher::default();
+    t.fail_on(&format!("{HUB}/models--org--linked"));
+    apply(&fs, &t, &full, Disposal::Trash);
+    assert!(!t.trashed().contains(&PathBuf::from(format!("{HUB}/blobs"))));
+}
