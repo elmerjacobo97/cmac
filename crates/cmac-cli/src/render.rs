@@ -390,13 +390,11 @@ pub fn apps_report(r: &AppsReport, apps: &[&App], now: SystemTime) {
             header("DATA", CellAlignment::Right),
             header("LAST ACTIVE", CellAlignment::Left),
             header("NAME", CellAlignment::Left),
+            header("VERSION", CellAlignment::Left),
             header("BUNDLE ID", CellAlignment::Left),
         ]);
         for a in apps {
             let mut name = a.name.clone();
-            if let Some(v) = &a.version {
-                name.push_str(&format!(" {v}"));
-            }
             if !a.path.starts_with("/Applications") {
                 name.push_str(&format!("\n{}", display_name(&a.path)));
             }
@@ -406,6 +404,7 @@ pub fn apps_report(r: &AppsReport, apps: &[&App], now: SystemTime) {
                 Cell::new(Size(a.leftover_size)).set_alignment(CellAlignment::Right),
                 Cell::new(ago(a.last_active, now)).fg(ago_color(a.last_active, now)),
                 Cell::new(name).add_attribute(Attribute::Bold),
+                Cell::new(a.version.as_deref().unwrap_or("-")),
                 Cell::new(&a.bundle_id).add_attribute(Attribute::Dim),
             ]);
         }
@@ -420,8 +419,8 @@ pub fn apps_report(r: &AppsReport, apps: &[&App], now: SystemTime) {
 }
 
 pub fn app_header(app: &App, running: bool) {
-    let version = app.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
-    println!("\n {}{version} · {} · {}", app.name, app.bundle_id, display_name(&app.path));
+    let version = app.version.as_deref().map(|v| format!(" · version {v}")).unwrap_or_default();
+    println!("\n {}{version} ·{} · {}", app.name, app.bundle_id, display_name(&app.path));
     if running {
         let mut t = table();
         t.add_row(vec![Cell::new(format!("⚠ {} is running. Quit it before applying.", app.name))

@@ -170,7 +170,7 @@ Options: `-c/--category ID`, `--projects DIR`, `--older-than-days N` (Downloads,
 
 ```text
 $ cmac uninstall raycast
- Raycast 2.15.1 · com.raycast.macos · /Applications/Raycast.app
+ Raycast · version 2.15.1 · com.raycast.macos · /Applications/Raycast.app
 ╭──────────┬──────────────┬────────────────────────────────────────────────────────────────╮
 │     SIZE ┆ ID           ┆ ITEM                                                           │
 ╞══════════╪══════════════╪════════════════════════════════════════════════════════════════╡
