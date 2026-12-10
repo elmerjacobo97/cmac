@@ -87,8 +87,21 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Things cmac will not do**: Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, system files, Apple apps. It points you to the right tool instead.
 - **Your files need your pick.** Large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
 - **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
+- **Your ignore list.** Paths in `~/.config/cmac/ignore` are never removed (see below).
 - **Everything removed is recorded.** `cmac history` shows what, when and how.
 - All removal goes through one small adapter; the rest of the code cannot delete anything.
+
+### Ignore list
+
+Put what cmac must never remove in `~/.config/cmac/ignore`, one path per line:
+
+```text
+# simulators I still need
+~/Library/Developer/Xcode/DerivedData/MyApp-abc123
+~/Downloads/installers
+```
+
+Paths are absolute or start with `~/`; wildcards are not supported. A listed path also protects everything inside it, and any folder that contains it. If the file cannot be read or has a line cmac does not understand, removing commands stop instead of running without it. It applies to `clean`, `uninstall`, `dupes`, `large` and `agents`; `stats` and `scan` still show the sizes.
 
 ## Features in Detail
 

@@ -67,6 +67,16 @@ pub struct HistoryRead {
     pub unreadable: usize,
 }
 
+impl<T: Trasher + ?Sized> Trasher for &T {
+    fn trash(&self, path: &Path) -> io::Result<()> {
+        (**self).trash(path)
+    }
+
+    fn remove_permanently(&self, path: &Path) -> io::Result<()> {
+        (**self).remove_permanently(path)
+    }
+}
+
 /// Where the record of removed items is kept.
 pub trait HistoryLog: Send + Sync {
     fn append(&self, entries: &[HistoryEntry]) -> io::Result<()>;

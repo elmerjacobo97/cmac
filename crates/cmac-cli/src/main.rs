@@ -9,12 +9,12 @@ use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs,
 use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
-    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history,
+    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history, Guarded, IgnoreList,
 };
 use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
-use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem};
+use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem, ignore_path, read_ignore_file};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -99,6 +99,17 @@ fn with_progress<T>(json: bool, f: impl FnOnce(&dyn ProgressSink) -> T) -> T {
     }
 }
 
+/// The user's ignore list. Any problem with it stops the command: better to remove
+/// nothing than to run without the protection the user asked for.
+fn ignore_list(home: &std::path::Path) -> Result<IgnoreList> {
+    let path = ignore_path(home);
+    let context = || format!("stopping: cannot use the ignore list {}", path.display());
+    match read_ignore_file(home).with_context(context)? {
+        Some(text) => IgnoreList::parse(&text, home).with_context(context),
+        None => Ok(IgnoreList::default()),
+    }
+}
+
 fn run_clean(args: CleanArgs) -> Result<()> {
     let home = home()?;
     let mut projects = Vec::new();
@@ -114,7 +125,9 @@ fn run_clean(args: CleanArgs) -> Result<()> {
         disposal: disposal(a),
         now: SystemTime::now(),
     };
-    let plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
+    let ignore = ignore_list(&home)?;
+    let mut plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
+    ignore.filter(&mut plan);
     run_flow(
         "clean",
         a,
@@ -124,7 +137,7 @@ fn run_clean(args: CleanArgs) -> Result<()> {
             None => CleanOutput::dry_run(&plan),
             Some(r) => CleanOutput::applied(&plan, r),
         },
-        &|d| apply_clean(&StdFileSystem, &MacAppInspector, &MacTrasher::new(), &home, &projects, CATALOG, &plan, d),
+        &|d| apply_clean(&StdFileSystem, &MacAppInspector, &Guarded::new(MacTrasher::new(), &ignore), &home, &projects, CATALOG, &plan, d),
     )?;
     Ok(())
 }
@@ -179,7 +192,9 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
         if a.apply && a.ids.is_empty() {
             bail!("--orphans --apply needs --ids: pick the items to remove from a dry run (they are not guaranteed to be unused)");
         }
-        let plan = with_progress(a.json, |p| plan_orphans(&StdFileSystem, &MacAppInspector, &home, ids, p))?;
+        let ignore = ignore_list(&home)?;
+        let mut plan = with_progress(a.json, |p| plan_orphans(&StdFileSystem, &MacAppInspector, &home, ids, p))?;
+        ignore.filter(&mut plan);
         run_flow(
             "orphans",
             a,
@@ -195,7 +210,7 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
                 None => CleanOutput::dry_run(&plan).command("orphans"),
                 Some(r) => CleanOutput::applied(&plan, r).command("orphans"),
             },
-            &|d| apply_orphans(&StdFileSystem, &MacAppInspector, &MacTrasher::new(), &home, &plan, d),
+            &|d| apply_orphans(&StdFileSystem, &MacAppInspector, &Guarded::new(MacTrasher::new(), &ignore), &home, &plan, d),
         )?;
         return Ok(());
     }
@@ -207,7 +222,9 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
     } else {
         query.to_string()
     };
-    let up = with_progress(a.json, |p| plan_uninstall(&StdFileSystem, &MacAppInspector, &home, &query, ids, p))?;
+    let ignore = ignore_list(&home)?;
+    let mut up = with_progress(a.json, |p| plan_uninstall(&StdFileSystem, &MacAppInspector, &home, &query, ids, p))?;
+    ignore.filter_uninstall(&mut up);
     if a.apply && up.running {
         bail!("{} is running; quit it first, then run the command again", up.app.name);
     }
@@ -223,7 +240,7 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
             None => CleanOutput::dry_run(&up.plan).uninstall(&up),
             Some(r) => CleanOutput::applied(&up.plan, r).uninstall(&up),
         },
-        &|d| apply_uninstall(&StdFileSystem, &MacAppInspector, &MacTrasher::new(), &home, &up, d),
+        &|d| apply_uninstall(&StdFileSystem, &MacAppInspector, &Guarded::new(MacTrasher::new(), &ignore), &home, &up, d),
     )?;
     if let Some(r) = report
         && !a.json
@@ -256,9 +273,11 @@ fn run_dupes(args: DupesArgs) -> Result<()> {
     let roots = canonical_dirs(&args.dirs)?;
     let a = &args.run;
     let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
-    let dp = busy(a.json, "Looking for duplicates", || {
+    let ignore = ignore_list(&home)?;
+    let mut dp = busy(a.json, "Looking for duplicates", || {
         plan_dupes(&StdFileSystem, &Blake3Hasher, &home, &roots, args.min_size.bytes(), ids)
     })?;
+    ignore.filter(&mut dp.plan);
     run_flow(
         "dupes",
         a,
@@ -271,7 +290,7 @@ fn run_dupes(args: DupesArgs) -> Result<()> {
             None => CleanOutput::dry_run(&dp.plan).dupes(&dp.groups),
             Some(r) => CleanOutput::applied(&dp.plan, r).dupes(&dp.groups),
         },
-        &|d| apply_dupes(&StdFileSystem, &Blake3Hasher, &MacTrasher::new(), &home, &roots, &dp, d),
+        &|d| apply_dupes(&StdFileSystem, &Blake3Hasher, &Guarded::new(MacTrasher::new(), &ignore), &home, &roots, &dp, d),
     )?;
     Ok(())
 }
@@ -286,7 +305,9 @@ fn run_large(args: LargeArgs) -> Result<()> {
     let ids = (!a.ids.is_empty()).then_some(a.ids.as_slice());
     let opts =
         LargeOptions { min_size: args.min_size.bytes(), older_than_days: args.older_than_days, now: SystemTime::now(), top: args.top };
-    let plan = busy(a.json, "Looking for large files", || plan_large(&StdFileSystem, &home, &roots, &opts, ids))?;
+    let ignore = ignore_list(&home)?;
+    let mut plan = busy(a.json, "Looking for large files", || plan_large(&StdFileSystem, &home, &roots, &opts, ids))?;
+    ignore.filter(&mut plan);
     run_flow(
         "large",
         a,
@@ -296,7 +317,7 @@ fn run_large(args: LargeArgs) -> Result<()> {
             None => CleanOutput::dry_run(&plan).command("large"),
             Some(r) => CleanOutput::applied(&plan, r).command("large"),
         },
-        &|d| apply_large(&StdFileSystem, &MacTrasher::new(), &home, &roots, &plan, d),
+        &|d| apply_large(&StdFileSystem, &Guarded::new(MacTrasher::new(), &ignore), &home, &roots, &plan, d),
     )?;
     Ok(())
 }
@@ -312,13 +333,15 @@ fn run_agents(args: AgentsArgs) -> Result<()> {
         }
         report.plan.items.retain(|i| a.ids.contains(&i.id));
     }
+    let ignore = ignore_list(&home)?;
+    ignore.filter(&mut report.plan);
     let r = run_flow(
         "agents",
         a,
         &report.plan,
         &|verbose| {
             render::agents(&report.agents);
-            if !report.plan.items.is_empty() {
+            if !report.plan.items.is_empty() || !report.plan.skipped.is_empty() {
                 render::clean_plan(&report.plan, verbose);
             }
         },
@@ -326,7 +349,7 @@ fn run_agents(args: AgentsArgs) -> Result<()> {
             None => CleanOutput::dry_run(&report.plan).agents(&report.agents),
             Some(r) => CleanOutput::applied(&report.plan, r).agents(&report.agents),
         },
-        &|d| apply_agents(&StdFileSystem, &MacLaunchInspector, &MacTrasher::new(), &home, &report.plan, d),
+        &|d| apply_agents(&StdFileSystem, &MacLaunchInspector, &Guarded::new(MacTrasher::new(), &ignore), &home, &report.plan, d),
     )?;
     if r.is_some() && !a.json {
         println!(" Removed agents that are still loaded stay loaded until you log out.");

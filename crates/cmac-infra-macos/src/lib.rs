@@ -1,6 +1,7 @@
 //! Real macOS adapters implementing the `cmac-core` ports.
 
 mod apps;
+mod config;
 mod fs;
 mod hash;
 mod history;
@@ -8,6 +9,7 @@ mod launch;
 mod trash;
 
 pub use apps::MacAppInspector;
+pub use config::{ignore_path, read_ignore_file};
 pub use fs::StdFileSystem;
 pub use hash::Blake3Hasher;
 pub use history::FileHistory;

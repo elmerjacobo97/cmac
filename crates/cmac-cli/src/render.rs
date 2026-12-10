@@ -1,6 +1,7 @@
 use cmac_core::domain::{
     Agent, AgentScope, AgentStatus, History, App, AppsReport, CategoryStat, DupesPlan, CleanPlan, CleanReport, Disposal, Node, NodeKind, Outcome, Risk, ScanIssue, ScanReport, Size, StatsReport,
 };
+use cmac_core::app::IGNORED_REASON;
 use cmac_core::ports::ProgressSink;
 use comfy_table::presets::UTF8_FULL_CONDENSED;
 use comfy_table::{Attribute, Cell, CellAlignment, Color, ContentArrangement, Table};
@@ -431,6 +432,9 @@ pub fn app_header(app: &App, running: bool) {
 
 pub fn dupes(dp: &DupesPlan, verbose: bool) {
     println!();
+    for s in dp.plan.skipped.iter().filter(|s| s.reason == IGNORED_REASON) {
+        println!(" ⚠ skipped {}: {}", s.what, s.reason);
+    }
     if dp.groups.is_empty() {
         println!(" No duplicates found.");
         return;

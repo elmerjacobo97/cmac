@@ -79,3 +79,8 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - Port `HistoryLog` (`append`, `read`); `app::record_history` turns a `CleanReport` into entries (done and failed, not skipped) and `app::history` groups them into runs.
 - `FileHistory` appends JSON lines to `~/Library/Application Support/cmac/history.jsonl` (not `~/Library/Logs`, which `clean` empties). Bad lines are counted, not fatal.
 - The CLI records in `run_flow`; a new frontend must call `record_history` after its apply. A failed write is a warning. A run killed mid-apply is not recorded.
+
+## Ignore list
+- `app/ignore.rs`: `IgnoreList::parse` (fail closed), `filter` / `filter_uninstall` (plan items move to `skipped`; a protected app bundle keeps all its data) and `Guarded`, a `Trasher` wrapper that refuses protected paths.
+- Matching is by path components, case-insensitive, in both directions (inside a listed path, or containing it).
+- A new frontend must load the list (`read_ignore_file`), filter every plan, and wrap its `Trasher` in `Guarded`.
