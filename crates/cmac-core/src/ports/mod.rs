@@ -1,6 +1,7 @@
 //! Ports: contracts that infrastructure must implement.
 
 use crate::domain::{NodeKind, ScanIssue};
+use crate::domain::HistoryEntry;
 use std::io;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,6 +57,20 @@ pub struct BundleInfo {
     pub display_name: Option<String>,
     /// `CFBundleShortVersionString`.
     pub version: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct HistoryRead {
+    /// Oldest first.
+    pub entries: Vec<HistoryEntry>,
+    /// Records that could not be parsed.
+    pub unreadable: usize,
+}
+
+/// Where the record of removed items is kept.
+pub trait HistoryLog: Send + Sync {
+    fn append(&self, entries: &[HistoryEntry]) -> io::Result<()>;
+    fn read(&self) -> io::Result<HistoryRead>;
 }
 
 /// A file held open by a process.

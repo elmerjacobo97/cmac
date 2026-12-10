@@ -3,6 +3,7 @@
 mod apps;
 mod clean;
 mod files;
+mod history;
 mod scan;
 mod size;
 mod stats;
@@ -12,4 +13,5 @@ pub use files::{Agent, AgentScope, AgentStatus, AgentsReport, DupeGroup, DupesPl
 pub use clean::{CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, Outcome, PlanItem, Skipped};
 pub use scan::{LargeFile, Node, NodeKind, ScanIssue, ScanReport};
 pub use size::Size;
+pub use history::{History, HistoryEntry, HistoryRun};
 pub use stats::{Category, CategoryStat, PathStat, Risk, StatsReport};

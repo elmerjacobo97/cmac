@@ -21,6 +21,8 @@ pub enum Command {
     Apps(AppsArgs),
     /// Remove an app together with its files in ~/Library (dry run unless --apply)
     Uninstall(UninstallArgs),
+    /// Show what cmac has removed (read-only)
+    History(HistoryArgs),
     /// Find identical files in folders you choose; one copy is always kept (dry run unless --apply)
     Dupes(DupesArgs),
     /// List the biggest (optionally oldest) files in folders you choose (--apply needs --ids)
@@ -47,6 +49,19 @@ pub enum SkillAction {
     },
     /// Print SKILL.md to stdout
     Print,
+}
+
+#[derive(Args)]
+pub struct HistoryArgs {
+    /// Number of runs to show, newest first
+    #[arg(short = 'n', long, default_value_t = 10)]
+    pub limit: usize,
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
+    /// List every item of each run instead of the first 5
+    #[arg(short, long)]
+    pub verbose: bool,
 }
 
 #[derive(Args)]

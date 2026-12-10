@@ -33,6 +33,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | Duplicate files? | `cmac dupes ~/Downloads ~/Documents ~/Desktop --json` |
 | Big / old files? | `cmac large ~ --min-size 1GB --json` (`--older-than-days 365`) |
 | Background jobs, broken ones? | `cmac agents --json` |
+| What did cmac remove before? | `cmac history --json` |
 
 Start with `cmac stats --json` for a general "free up space" request. `scan`/`dupes`/`large` can take a while on big folders.
 

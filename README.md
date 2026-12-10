@@ -87,6 +87,7 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Things cmac will not do**: Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, system files, Apple apps. It points you to the right tool instead.
 - **Your files need your pick.** Large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
 - **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
+- **Everything removed is recorded.** `cmac history` shows what, when and how.
 - All removal goes through one small adapter; the rest of the code cannot delete anything.
 
 ## Features in Detail
@@ -193,6 +194,19 @@ Right before removing a copy, cmac hashes it and the kept copy again; if the kep
 `cmac large <DIR>... [--min-size 500MB] [--older-than-days N] [--top 50]` lists the biggest files. They are your files, so `--apply` requires `--ids`.
 
 `dupes` and `large` never look inside hidden folders, `node_modules`, `~/Library`, the Trash or macOS packages (`.app`, `.photoslibrary`, `.framework`, `.logicx`, `.pages`…), because removing a file inside one breaks it. Docker disk images are never listed.
+
+### History
+
+Every `--apply` is recorded in `~/Library/Application Support/cmac/history.jsonl`, so you can check what was removed and when.
+
+```text
+$ cmac history
+ 5 min ago · clean · 2 moved to the Trash (1.4 GB)
+   1.2 GB  ~/Library/Caches/Homebrew/downloads
+   200 MB  ~/.npm/_cacache
+```
+
+`-n` sets how many runs to show, `--verbose` lists every item, `--json` is available.
 
 ### Launch agents
 

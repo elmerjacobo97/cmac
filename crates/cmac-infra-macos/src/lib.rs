@@ -3,12 +3,14 @@
 mod apps;
 mod fs;
 mod hash;
+mod history;
 mod launch;
 mod trash;
 
 pub use apps::MacAppInspector;
 pub use fs::StdFileSystem;
 pub use hash::Blake3Hasher;
+pub use history::FileHistory;
 pub use launch::MacLaunchInspector;
 pub use trash::MacTrasher;
 

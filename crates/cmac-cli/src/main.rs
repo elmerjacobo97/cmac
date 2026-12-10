@@ -5,16 +5,16 @@ mod skill;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs};
-use cmac_api::{AppsOutput, CleanOutput, ScanOutput, StatsOutput};
+use cli::{SkillAction, AgentsArgs, AppSort, AppsArgs, ApplyArgs, Cli, CleanArgs, Command, DupesArgs, LargeArgs, UninstallArgs, HistoryArgs};
+use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
     LargeOptions, ScanOptions, Selection, StatsOptions, apply_agents, apply_clean, apply_dupes, apply_large, apply_orphans,
-    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats,
+    apply_uninstall, list_agents, list_apps, plan_clean, plan_dupes, plan_large, plan_orphans, plan_uninstall, scan, stats, history, record_history,
 };
 use cmac_core::domain::{App, CleanPlan, CleanReport, Disposal, Outcome, Size};
 use cmac_core::ports::{NoProgress, ProgressSink};
 use cmac_core::rules::CATALOG;
-use cmac_infra_macos::{Blake3Hasher, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem};
+use cmac_infra_macos::{Blake3Hasher, FileHistory, MacAppInspector, MacLaunchInspector, MacTrasher, StdFileSystem};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -77,6 +77,7 @@ fn main() -> Result<()> {
         Command::Dupes(args) => run_dupes(args)?,
         Command::Large(args) => run_large(args)?,
         Command::Agents(args) => run_agents(args)?,
+        Command::History(args) => run_history(args)?,
         Command::Skill { action } => run_skill(action)?,
     }
     Ok(())
@@ -115,6 +116,7 @@ fn run_clean(args: CleanArgs) -> Result<()> {
     };
     let plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
     run_flow(
+        "clean",
         a,
         &plan,
         &|verbose| render::clean_plan(&plan, verbose),
@@ -124,6 +126,17 @@ fn run_clean(args: CleanArgs) -> Result<()> {
         },
         &|d| apply_clean(&StdFileSystem, &MacAppInspector, &MacTrasher::new(), &home, &projects, CATALOG, &plan, d),
     )?;
+    Ok(())
+}
+
+fn run_history(args: HistoryArgs) -> Result<()> {
+    let log = FileHistory::in_home(&home()?);
+    let h = history(&log, args.limit).with_context(|| format!("cannot read {}", log.path().display()))?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&HistoryOutput::from(&h))?);
+    } else {
+        render::history(&h, args.verbose, SystemTime::now());
+    }
     Ok(())
 }
 
@@ -168,6 +181,7 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
         }
         let plan = with_progress(a.json, |p| plan_orphans(&StdFileSystem, &MacAppInspector, &home, ids, p))?;
         run_flow(
+            "orphans",
             a,
             &plan,
             &|verbose| {
@@ -198,6 +212,7 @@ fn run_uninstall(args: UninstallArgs) -> Result<()> {
         bail!("{} is running; quit it first, then run the command again", up.app.name);
     }
     let report = run_flow(
+        "uninstall",
         a,
         &up.plan,
         &|verbose| {
@@ -245,6 +260,7 @@ fn run_dupes(args: DupesArgs) -> Result<()> {
         plan_dupes(&StdFileSystem, &Blake3Hasher, &home, &roots, args.min_size.bytes(), ids)
     })?;
     run_flow(
+        "dupes",
         a,
         &dp.plan,
         &|verbose| {
@@ -272,6 +288,7 @@ fn run_large(args: LargeArgs) -> Result<()> {
         LargeOptions { min_size: args.min_size.bytes(), older_than_days: args.older_than_days, now: SystemTime::now(), top: args.top };
     let plan = busy(a.json, "Looking for large files", || plan_large(&StdFileSystem, &home, &roots, &opts, ids))?;
     run_flow(
+        "large",
         a,
         &plan,
         &|verbose| render::clean_plan(&plan, verbose),
@@ -296,6 +313,7 @@ fn run_agents(args: AgentsArgs) -> Result<()> {
         report.plan.items.retain(|i| a.ids.contains(&i.id));
     }
     let r = run_flow(
+        "agents",
         a,
         &report.plan,
         &|verbose| {
@@ -344,6 +362,7 @@ fn disposal(a: &ApplyArgs) -> Disposal {
 /// Dry run, or confirm and apply. Shared by every command that removes things.
 /// Returns the report when something was applied.
 fn run_flow(
+    command: &str,
     a: &ApplyArgs,
     plan: &CleanPlan,
     show_plan: &dyn Fn(bool),
@@ -403,6 +422,11 @@ fn run_flow(
     }
 
     let report = apply(disposal);
+    // The items are already gone: a history that cannot be written is a warning, not a failure.
+    let log = FileHistory::in_home(&home()?);
+    if let Err(e) = record_history(&log, command, &report, SystemTime::now()) {
+        eprintln!("warning: could not write the history to {}: {e}", log.path().display());
+    }
     if a.json {
         print_json(output(Some(&report)))?;
     } else {

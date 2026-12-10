@@ -74,3 +74,8 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `AppInspector::open_files` (`lsof -nPw -Fcn -u <uid>`, ~0.25 s) returns each open file with its process name.
 - `app/live.rs` (`Liveness`) probes once per plan and once per apply: an item is in use when any open file sits under it, or, for children of `~/Library/Caches`, when the app it is named after is running (bundle-id `claims` or the app name, never a generic name). A failed probe counts as in use.
 - `plan_clean` moves such items to `skipped` after the `--ids` filter (an explicit id in use is skipped, not an unknown-id error); `apply_clean` checks again, so an app launched after the dry run still blocks its cache.
+
+## History
+- Port `HistoryLog` (`append`, `read`); `app::record_history` turns a `CleanReport` into entries (done and failed, not skipped) and `app::history` groups them into runs.
+- `FileHistory` appends JSON lines to `~/Library/Application Support/cmac/history.jsonl` (not `~/Library/Logs`, which `clean` empties). Bad lines are counted, not fatal.
+- The CLI records in `run_flow`; a new frontend must call `record_history` after its apply. A failed write is a warning. A run killed mid-apply is not recorded.

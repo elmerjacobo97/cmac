@@ -2,6 +2,8 @@
 
 use crate::domain::NodeKind;
 use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
+use crate::domain::HistoryEntry;
+use crate::ports::{HistoryLog, HistoryRead};
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -284,5 +286,20 @@ impl LaunchInspector for FakeLaunchInspector {
 
     fn loaded_labels(&self) -> io::Result<HashSet<String>> {
         Ok(self.loaded.clone())
+    }
+}
+
+/// History kept in memory.
+#[derive(Default)]
+pub struct FakeHistoryLog(Mutex<Vec<HistoryEntry>>);
+
+impl HistoryLog for FakeHistoryLog {
+    fn append(&self, entries: &[HistoryEntry]) -> io::Result<()> {
+        self.0.lock().unwrap().extend_from_slice(entries);
+        Ok(())
+    }
+
+    fn read(&self) -> io::Result<HistoryRead> {
+        Ok(HistoryRead { entries: self.0.lock().unwrap().clone(), unreadable: 0 })
     }
 }

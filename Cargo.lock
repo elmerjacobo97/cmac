@@ -190,6 +190,7 @@ dependencies = [
  "blake3",
  "cmac-core",
  "plist",
+ "serde_json",
  "tempfile",
  "trash",
 ]
