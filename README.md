@@ -70,6 +70,7 @@ echo 'source <(cmac completion zsh)' >> ~/.zshrc   # needs compinit, as set up b
 ```bash
 cmac stats                          # Reclaimable space by category and risk
 cmac scan ~ --depth 1               # What takes up space in a folder
+cmac scan ~ -i                      # Explore on screen and mark what to trash
 cmac clean                          # Plan cleaning every safe category (changes nothing)
 cmac clean --apply                  # ...and move it to the Trash, after confirming
 cmac apps                           # Installed apps by size, with their data and last use
@@ -93,7 +94,7 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 
 ## Safety
 
-- **Dry run by default.** `clean`, `uninstall`, `tools`, `prune`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
+- **Dry run by default.** `clean`, `uninstall`, `tools`, `prune`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan` (without `-i`), `stats` and `apps` never change anything.
 - **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`. Two exceptions, which do not use the Trash: `cmac tools` removes package-manager installs with their manager, and `cmac prune` runs other programs' own cleanups.
 - **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
 - **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
@@ -134,6 +135,23 @@ Paths are absolute or start with `~/`; wildcards are not supported. A listed pat
 ## Features in Detail
 
 The examples below are shortened. Sizes and items depend on your Mac.
+
+### Explore on screen
+
+`cmac scan <folder> -i` reads the folder once and lets you walk through it, biggest first.
+
+| Key | Does |
+|---|---|
+| `↑` `↓` | move |
+| `→` / `enter` | open the folder |
+| `←` | go back |
+| `space` | mark or unmark |
+| `d` | review what is marked and confirm |
+| `q` | leave without changing anything |
+
+- You can mark your files and whole folders, including `node_modules` and `target/`.
+- Rows with `⊘` cannot be marked, and say why: `~/Library`, anything hidden, the inside of apps, libraries and `node_modules`, system and main folders (`~/Documents` itself), anything outside your home and external disks, and your ignore list. You can still open them.
+- What you mark goes to the Trash, never deleted for good, so `cmac undo` brings it back. Items in use are skipped.
 
 ### Stats
 

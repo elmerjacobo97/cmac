@@ -19,7 +19,7 @@ pub enum FindError {
     UnknownIds(String),
 }
 
-fn is_package(name: &str) -> bool {
+pub(crate) fn is_package(name: &str) -> bool {
     Path::new(name)
         .extension()
         .is_some_and(|x| PACKAGE_EXTENSIONS.iter().any(|p| x.eq_ignore_ascii_case(p)))

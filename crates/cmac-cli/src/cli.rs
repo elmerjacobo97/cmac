@@ -118,6 +118,9 @@ pub struct ScanArgs {
     /// Folder to analyze
     #[arg(default_value = ".")]
     pub path: PathBuf,
+    /// Explore the folders on screen and mark what to move to the Trash
+    #[arg(short, long, conflicts_with_all = ["json", "depth", "top"])]
+    pub interactive: bool,
     /// Levels of depth to show
     #[arg(short, long, default_value_t = 2)]
     pub depth: usize,

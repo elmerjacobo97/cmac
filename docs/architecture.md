@@ -84,6 +84,11 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `app::plan_undo` takes the newest runs that still have that same file in the Trash; `apply_undo` re-checks and calls the `Restorer` port, whose adapter uses `moveItemAtURL` (fails if the target exists, unlike `rename`).
 - Records without a Trash location (older versions) are never guessed by name. Undo is not itself recorded: whether an item can be restored is read from the disk.
 
+## Explore (`scan -i`)
+- The CLI scans every level once (`depth: usize::MAX`) and `picker/browser.rs` walks that tree; about 370 MB and 7 s for a 1.1 million file home.
+- What may be marked is `app::removable` in core, which looks at every folder above the item, not only those below the scanned root. `plan_explore` / `apply_explore` apply it again, with the in-use check.
+- It goes through `run_flow` as `scan`, always to the Trash.
+
 ## Ignore list
 - `app/ignore.rs`: `IgnoreList::parse` (fail closed), `filter` / `filter_uninstall` (plan items move to `skipped`; a protected app bundle keeps all its data) and `Guarded`, a `Trasher` wrapper that refuses protected paths.
 - Matching is by path components, case-insensitive, in both directions (inside a listed path, or containing it).

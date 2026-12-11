@@ -1,10 +1,12 @@
 //! Full-screen list to tick what to remove. It only returns which rows were chosen;
 //! planning, confirming and removing happen elsewhere.
 
+mod browser;
 mod draw;
 #[cfg(test)]
 mod tests;
 
+pub use browser::{Browser, Done};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::widgets::ListState;
 use std::io;

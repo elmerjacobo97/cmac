@@ -10,6 +10,8 @@ pub const DUPLICATE: Category = cat("duplicate", "Duplicate copy", "Identical co
     "One copy is always kept; check that the kept path is the one you want.");
 pub const LARGE_FILE: Category = cat("large-file", "Large file", "A big file in a folder you chose", Risk::Review,
     "Your file: only you can tell whether you still need it.");
+pub const EXPLORED: Category = cat("explored", "Chosen by you", "Picked while exploring a folder", Risk::Review,
+    "Your files: only you can tell whether you still need them.");
 pub const INSTALLER: Category = cat("installer", "Installer file", "A disk image or installer package", Risk::Review,
     "Usually downloadable again, but a disk image can also be your own archive.");
 pub const INSTALLER_EXTENSIONS: &[&str] = &["dmg", "pkg", "mpkg", "iso", "xip"];

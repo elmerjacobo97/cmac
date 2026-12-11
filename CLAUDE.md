@@ -23,12 +23,12 @@ Try changes against the real disk with dry runs only (no `--apply`). If you have
   - `domain/`: pure types.
   - `rules/`: declarative data. This covers the cleanup `CATALOG` (category id, risk, hint, home-relative locations, `CleanPolicy`), app leftover locations, and walker skip lists. New categories and locations are data changes here.
   - `ports/`: the traits `FileSystem`, `Trasher`, `AppInspector`, `ContentHasher`, `LaunchInspector`, `HistoryLog`, `PackageInspector`, `PackageRemover`, `SystemInspector`, `Maintenance`, `Restorer` and `ProgressSink`.
-  - `app/`: use cases (scan, stats, clean, apps/uninstall/orphans, dupes, large, agents, tools, status, prune, undo).
+  - `app/`: use cases (scan, stats, clean, apps/uninstall/orphans, dupes, large, agents, tools, status, prune, undo, explore).
   - `safety.rs`: `is_protected`.
   - `testing.rs`: fakes for every port. Use-case tests use them and never touch the real disk.
 - `cmac-infra-macos`: the real adapters (std::fs with `st_blocks*512` sizes, Trash, `plist` crate, `ps`, `lsof`, `mdls`, `launchctl`, BLAKE3). Its tests do touch a real temp disk.
 - `cmac-api`: serde DTOs plus `SCHEMA_VERSION`. This is the single JSON contract shared by the CLI `--json`, the agent skill, and future MCP and GUI frontends. Changing a DTO shape means updating `skills/cmac/references/json.md`.
-- `cmac-cli`: clap definitions (`cli.rs`), dispatch (`main.rs`), one handler file per command (`commands/`, shared wiring in its `mod.rs`), terminal output (`render/`), confirmation (`confirm.rs`), the full-screen `-i` picker (`picker/`), and the embedded skill (`skill.rs`).
+- `cmac-cli`: clap definitions (`cli.rs`), dispatch (`main.rs`), one handler file per command (`commands/`, shared wiring in its `mod.rs`), terminal output (`render/`), confirmation (`confirm.rs`), the full-screen `-i` picker and folder explorer (`picker/`), and the embedded skill (`skill.rs`).
 
 A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api and calls `cmac_core::app::*`.
 

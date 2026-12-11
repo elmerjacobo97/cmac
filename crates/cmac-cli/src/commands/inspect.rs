@@ -1,17 +1,20 @@
 //! Commands that only read.
 
-use anyhow::{Context, Result};
-use cmac_api::{AppsOutput, HistoryOutput, ScanOutput, StatsOutput};
-use cmac_core::app::{ScanOptions, StatsOptions, history, list_apps, scan, stats};
+use anyhow::{Context, Result, bail};
+use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
+use cmac_core::app::{
+    Guarded, ScanOptions, StatsOptions, apply_explore, history, list_apps, plan_explore, removable, scan, stats,
+};
 use cmac_core::domain::App;
 use cmac_core::ports::NoProgress;
 use cmac_core::rules::CATALOG;
-use cmac_infra_macos::{FileHistory, MacAppInspector, StdFileSystem};
+use cmac_infra_macos::{FileHistory, MacAppInspector, MacTrasher, StdFileSystem};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::cli::{AppSort, AppsArgs, HistoryArgs};
+use crate::picker::{Browser, Done};
+use crate::cli::{ApplyArgs, AppSort, AppsArgs, HistoryArgs};
 use crate::cli::{ScanArgs, StatsArgs};
 use crate::render;
 
@@ -20,11 +23,14 @@ use super::*;
 pub fn run_scan(args: ScanArgs) -> Result<()> {
     let root = std::fs::canonicalize(&args.path)
         .with_context(|| format!("invalid path: {}", args.path.display()))?;
+    if args.interactive {
+        return explore(root, args.one_file_system);
+    }
     let opts = ScanOptions {
         depth: args.depth,
         top_files: args.top,
         same_device: args.one_file_system,
-        skip_paths: cmac_infra_macos::FIRMLINK_DUPLICATES.iter().map(PathBuf::from).collect(),
+        skip_paths: skip_paths(),
     };
 
     let report = if !args.json && std::io::stderr().is_terminal() {
@@ -41,6 +47,59 @@ pub fn run_scan(args: ScanArgs) -> Result<()> {
     } else {
         render::scan_report(&report, args.top, args.all);
     }
+    Ok(())
+}
+
+fn skip_paths() -> Vec<PathBuf> {
+    cmac_infra_macos::FIRMLINK_DUPLICATES.iter().map(PathBuf::from).collect()
+}
+
+/// `scan -i`: browse the whole tree, then remove what was marked like any other command.
+fn explore(root: PathBuf, same_device: bool) -> Result<()> {
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        bail!("-i needs a terminal");
+    }
+    let home = home()?;
+    // Before the scan: a broken ignore list should stop the command at once.
+    let ignore = ignore_list(&home)?;
+    let opts = ScanOptions { depth: usize::MAX, top_files: 0, same_device, skip_paths: skip_paths() };
+    let report = with_progress(false, |p| scan(&StdFileSystem, &root, &opts, p))?;
+
+    let blocked = |path: &Path| {
+        removable(path, &root, &home).err().or_else(|| ignore.protects(path).then_some("on your ignore list"))
+    };
+    let Done::Remove(marked) = Browser::new(&report.root, &blocked).run()? else {
+        println!(" Nothing was changed.");
+        render::print_issues(&report.issues);
+        return Ok(());
+    };
+
+    let mut plan = plan_explore(&home, &root, &marked);
+    ignore.filter(&mut plan);
+    // Marked on screen: show it all and ask. Always to the Trash, so `cmac undo` works.
+    let a = ApplyArgs {
+        ids: Vec::new(),
+        apply: false,
+        interactive: true,
+        permanent: false,
+        yes: false,
+        json: false,
+        verbose: false,
+    };
+    run_flow(
+        "scan",
+        &a,
+        &plan,
+        &|verbose| render::clean_plan(&plan, verbose),
+        &|report| match report {
+            None => CleanOutput::dry_run(&plan),
+            Some(r) => CleanOutput::applied(&plan, r),
+        },
+        &|d| {
+            let trasher = Guarded::new(MacTrasher::new(), &ignore);
+            apply_explore(&StdFileSystem, &MacAppInspector, &trasher, &home, &root, &plan, d)
+        },
+    )?;
     Ok(())
 }
 

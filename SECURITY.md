@@ -22,6 +22,7 @@ Only the latest release is fixed.
 
 - Removing commands are dry runs until `--apply` (or a confirmed `-i` pick), and items go to the Trash by default. The exception is `cmac tools`: a tool installed by Homebrew, npm, uv, pipx or cargo is removed by that manager, which does not use the Trash. Likewise `cmac prune`: it runs the listed cleanup commands of Docker, pnpm, Homebrew and `simctl`, never on a Docker host or builder that is not this Mac, and never on containers or volumes.
 - Each item is checked again against the live disk right before it is removed.
+- `cmac scan -i` only removes to the Trash, and only the user's own files: not `~/Library`, hidden items, the inside of packages, or anything outside the home folder and external disks.
 - `cmac undo` only moves items out of a Trash folder, only the same file it put there, and never over something that exists.
 - System folders, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and similar are never removed.
 - Symlinks are not followed. Items in use are skipped by `clean`.
