@@ -6,7 +6,9 @@ mod fs;
 mod hash;
 mod history;
 mod launch;
+mod maintenance;
 mod packages;
+mod system;
 mod trash;
 mod volumes;
 
@@ -16,7 +18,9 @@ pub use fs::StdFileSystem;
 pub use hash::Blake3Hasher;
 pub use history::FileHistory;
 pub use launch::MacLaunchInspector;
+pub use maintenance::MacMaintenance;
 pub use packages::MacPackages;
+pub use system::MacSystem;
 pub use trash::MacTrasher;
 pub use volumes::{Volume, volumes_of};
 

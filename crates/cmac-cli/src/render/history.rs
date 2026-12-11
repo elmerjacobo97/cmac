@@ -29,9 +29,11 @@ pub fn history(h: &History, verbose: bool, now: SystemTime) {
         println!(" {} · {} · {n} {how} ({size})", since(r.at, now), r.command);
         let shown = if verbose { r.entries.len() } else { r.entries.len().min(5) };
         for e in &r.entries[..shown] {
+            // A prune task is named by what it did, not by where.
+            let what = if r.command == "prune" { e.category.clone() } else { display_name(&e.path) };
             match &e.error {
-                None => println!("   {}  {}", Size(e.size), display_name(&e.path)),
-                Some(why) => println!("   failed  {}: {why}", display_name(&e.path)),
+                None => println!("   {}  {what}", Size(e.size)),
+                Some(why) => println!("   failed  {what}: {why}"),
             }
         }
         if shown < r.entries.len() {

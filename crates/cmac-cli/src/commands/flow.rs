@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use cmac_api::{CleanOutput, VolumeDto};
 use cmac_core::app::record_history;
 use cmac_core::domain::{CleanPlan, CleanReport, Disposal, Size};
+use cmac_core::rules::prune::task_for;
 use cmac_core::rules::tools::PACKAGE;
 use cmac_infra_macos::{FileHistory, volumes_of};
 use std::io::IsTerminal;
@@ -32,6 +33,8 @@ pub(super) fn run_flow(
     // What was picked on screen is meant to be removed: show all of it, then confirm.
     let applying = a.apply || a.interactive;
     let verbose = a.verbose || a.interactive;
+    // `prune` tasks never use the Trash either.
+    let tasks = plan.items.iter().filter(|i| task_for(i.category.id).is_some()).count();
     // Items a package manager uninstalls: not recoverable, and worth saying so.
     let packages = plan.items.iter().filter(|i| i.category.id == PACKAGE.id).count();
 
@@ -42,6 +45,7 @@ pub(super) fn run_flow(
             show_plan(a.verbose);
             if !plan.items.is_empty() {
                 let then = match packages {
+                    _ if tasks > 0 => "run the `safe` tasks (add --ids to choose)",
                     0 => "move these items to the Trash",
                     _ => "uninstall (data is kept unless you pass its id with --ids)",
                 };
@@ -74,6 +78,10 @@ pub(super) fn run_flow(
     if !a.yes {
         let (n, size) = (plan.items.len(), Size(plan.total()));
         let ok = match disposal {
+            _ if tasks > 0 => {
+                let ask = format!("\n Run {tasks} prune task(s). What they remove does not go to the Trash.");
+                confirm::typed(&ask, "prune")
+            }
             _ if packages > 0 => {
                 let rest = match (plan.items.len() - packages, disposal) {
                     (0, _) => String::new(),

@@ -21,6 +21,9 @@ pub struct CleanOutput {
     /// `tools` only: the commands package managers will run (or ran).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uninstall_commands: Vec<String>,
+    /// `prune` only: what each item runs (or ran), in the order of `items`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
     /// The app being uninstalled (`uninstall` only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<AppDto>,
@@ -131,6 +134,7 @@ impl CleanOutput {
                 .collect(),
             done_bytes: done,
             uninstall_commands: Vec::new(),
+            commands: Vec::new(),
             app: None,
             running: None,
             groups: None,
@@ -161,6 +165,13 @@ impl CleanOutput {
     pub fn tools(mut self, commands: Vec<String>) -> Self {
         self.command = "tools";
         self.uninstall_commands = commands;
+        self
+    }
+
+    /// Marks the output as a `prune`.
+    pub fn prune(mut self, commands: Vec<String>) -> Self {
+        self.command = "prune";
+        self.commands = commands;
         self
     }
 

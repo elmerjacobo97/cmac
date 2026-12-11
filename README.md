@@ -80,6 +80,8 @@ cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
 cmac large ~ --min-size 1GB         # The biggest files
 cmac agents                         # Background launch agents, broken ones flagged
 cmac tools                          # Command-line tools: who installed them and what they take
+cmac status                         # Disk, memory, CPU, uptime and what can be freed
+cmac prune                          # What Docker, pnpm, Homebrew and simulators can clean up
 cmac skill install                  # Teach your AI agent to use cmac safely
 ```
 
@@ -89,8 +91,8 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 
 ## Safety
 
-- **Dry run by default.** `clean`, `uninstall`, `tools`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
-- **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`. The one exception: `cmac tools` removes package-manager installs with their manager, which does not use the Trash.
+- **Dry run by default.** `clean`, `uninstall`, `tools`, `prune`, `installer`, `dupes`, `large` and `agents` only show a plan unless you pass `--apply`. `scan`, `stats` and `apps` never change anything.
+- **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`. Two exceptions, which do not use the Trash: `cmac tools` removes package-manager installs with their manager, and `cmac prune` runs other programs' own cleanups.
 - **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
 - **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
 - **Nothing in use is touched.** `clean` skips any item a running process has a file open in (checked with `lsof`), and any `~/Library/Caches` folder whose app is running. If cmac cannot tell, it skips. The check runs again right before removal. The plan sums these up in one line; `-v` lists each one.
@@ -212,6 +214,28 @@ $ cmac uninstall raycast
 - System-wide files (`/Library/LaunchDaemons`, privileged helpers) are listed but never removed: they need admin rights.
 - `cmac uninstall -i` opens a full-screen list: tick apps with space, then review the exact files of the ones you picked (`safe` ones come ticked, `review` ones do not), and confirm once. Apps that are running, from Apple or on your ignore list are shown but cannot be ticked. `/` searches, `s` sorts, `o` reverses, `q` leaves without changing anything. `cmac uninstall <app> -i` goes straight to that app's files.
 - `cmac uninstall --orphans` lists data named after apps that are no longer installed. Command-line tools and apps installed elsewhere can look orphaned, so these are `review` items and `--apply` needs `--ids`.
+
+### Prune
+
+Some space is best freed by the program that owns it. `cmac prune` shows what there is to do and the exact command for each; with `--apply` it runs them after you type `prune`. **None of it goes to the Trash.**
+
+```bash
+cmac prune                                   # what there is to do (changes nothing)
+cmac prune --apply                           # the `safe` tasks
+cmac prune --ids docker-unused-images --apply
+cmac prune -i                                # pick on screen
+```
+
+| Task | Runs |
+|---|---|
+| `docker-build-cache` | `docker builder prune -f` |
+| `docker-dangling-images` | `docker image prune -f` |
+| `docker-unused-images` (only by id) | `docker image prune -a -f` (images you built must be built again) |
+| `pnpm-store` | `pnpm store prune` (the store used from the current folder) |
+| `simulators` | `xcrun simctl delete unavailable` |
+| `homebrew` | `brew cleanup` |
+
+Docker containers and volumes are never touched, and a Docker host or builder on another machine is left alone.
 
 ### Command-line tools
 

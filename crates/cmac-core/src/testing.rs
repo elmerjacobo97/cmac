@@ -4,6 +4,9 @@ use crate::domain::{NodeKind, Via};
 use crate::ports::{Package, PackageInspector, PackageRemover};
 use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
 use crate::domain::HistoryEntry;
+use crate::domain::{Battery, Disk, Load, Memory, Process};
+use crate::ports::SystemInspector;
+use crate::ports::{Maintenance, Preview};
 use crate::ports::{HistoryLog, HistoryRead};
 use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
@@ -392,6 +395,67 @@ impl PackageRemover for FakePackageRemover {
         }
         let at = prefix.map(|p| format!(" in {}", p.display())).unwrap_or_default();
         self.removed.lock().unwrap().push(format!("{} {name}{at}", via.as_str()));
+        Ok(())
+    }
+}
+
+/// A machine about which nothing can be read.
+pub struct FakeSystemInspector;
+
+impl SystemInspector for FakeSystemInspector {
+    fn disk(&self, _: &Path) -> Option<Disk> {
+        None
+    }
+    fn memory(&self) -> Option<Memory> {
+        None
+    }
+    fn load(&self) -> Option<Load> {
+        None
+    }
+    fn processes(&self, _: usize) -> Vec<Process> {
+        Vec::new()
+    }
+    fn uptime(&self) -> Option<std::time::Duration> {
+        None
+    }
+    fn battery(&self) -> Option<Battery> {
+        None
+    }
+}
+
+#[derive(Default)]
+pub struct FakeMaintenance {
+    pending: HashMap<String, u64>,
+    broken: HashSet<String>,
+    ran: Mutex<Vec<String>>,
+}
+
+impl FakeMaintenance {
+    pub fn pending(&mut self, task: &str, bytes: u64) {
+        self.pending.insert(task.into(), bytes);
+    }
+    pub fn fails(&mut self, task: &str) {
+        self.broken.insert(task.into());
+    }
+    /// The commands run, in order.
+    pub fn ran(&self) -> Vec<String> {
+        self.ran.lock().unwrap().clone()
+    }
+}
+
+impl Maintenance for FakeMaintenance {
+    fn preview(&self, task: &str) -> io::Result<Preview> {
+        if self.broken.contains(task) {
+            return Err(io::Error::other("it did not answer"));
+        }
+        Ok(match self.pending.get(task) {
+            Some(&bytes) => Preview::Pending { bytes, location: None },
+            None => Preview::Nothing,
+        })
+    }
+
+    fn run(&self, command: &[&str]) -> io::Result<()> {
+        self.ran.lock().unwrap().push(command.join(" "));
         Ok(())
     }
 }

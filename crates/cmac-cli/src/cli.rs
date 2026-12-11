@@ -15,8 +15,12 @@ pub enum Command {
     Scan(ScanArgs),
     /// Summarize reclaimable space by known category, with a risk level (read-only)
     Stats(StatsArgs),
+    /// Disk, memory, CPU and what can be freed, at a glance (read-only)
+    Status(StatusArgs),
     /// Plan what to clean and, with --apply, move it to the Trash
     Clean(CleanArgs),
+    /// Let Docker, pnpm, Homebrew and simulators clean up after themselves (dry run unless --apply)
+    Prune(PruneArgs),
     /// List installed apps with their size and the data they keep in ~/Library (read-only)
     Apps(AppsArgs),
     /// List command-line tools and remove one (dry run unless --apply)
@@ -57,6 +61,19 @@ pub enum SkillAction {
     },
     /// Print SKILL.md to stdout
     Print,
+}
+
+#[derive(Args)]
+pub struct PruneArgs {
+    #[command(flatten)]
+    pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct StatusArgs {
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
@@ -276,6 +293,7 @@ impl Command {
             Command::Large(a) => Some(&a.run),
             Command::Agents(a) => Some(&a.run),
             Command::Tools(a) => Some(&a.run),
+            Command::Prune(a) => Some(&a.run),
             _ => None,
         }
     }

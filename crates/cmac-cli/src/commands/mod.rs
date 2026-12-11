@@ -2,6 +2,7 @@
 
 mod flow;
 mod pick;
+mod prune;
 mod inspect;
 mod clean;
 mod completion;
@@ -10,6 +11,7 @@ mod uninstall_pick;
 mod files;
 mod agents;
 mod skill_cmd;
+mod status;
 mod tools;
 mod tools_pick;
 
@@ -18,7 +20,9 @@ pub use clean::run_clean;
 pub use completion::run_completion;
 pub use files::{run_dupes, run_installer, run_large};
 pub use inspect::{run_apps, run_history, run_scan, run_stats};
+pub use prune::run_prune;
 pub use skill_cmd::run_skill;
+pub use status::run_status;
 pub use tools::run_tools;
 pub use uninstall::run_uninstall;
 

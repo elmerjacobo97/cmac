@@ -2,6 +2,7 @@
 
 mod scan;
 mod stats;
+mod status;
 mod clean;
 mod apps;
 mod dupes;
@@ -16,6 +17,7 @@ pub use dupes::*;
 pub use history::*;
 pub use scan::*;
 pub use stats::*;
+pub use status::*;
 pub use tools::*;
 
 use cmac_core::domain::NodeKind;

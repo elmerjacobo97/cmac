@@ -2,6 +2,7 @@
 
 use cmac_api::VolumeDto;
 use cmac_core::app::{IGNORED_REASON, in_use_by};
+use cmac_core::rules::prune::task_for;
 use cmac_core::rules::tools::PACKAGE;
 use cmac_core::domain::{CleanPlan, CleanReport, Disposal, DupesPlan, Outcome, Size, Skipped};
 use comfy_table::{Attribute, Cell, CellAlignment, Color};
@@ -108,12 +109,19 @@ pub fn clean_report(r: &CleanReport) {
     let skipped: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Skipped(_))).collect();
     let failed: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Failed(_))).collect();
 
+    // `prune` tasks are programs run, not items removed; their sizes are only estimates.
+    let (tasks, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|o| task_for(o.item.category.id).is_some());
+    let pruning = r.outcomes.iter().any(|o| task_for(o.item.category.id).is_some());
+
     println!();
     let mut lines = Vec::new();
+    if pruning {
+        lines.push(format!("✔ Ran {} prune task(s).", tasks.len()));
+    }
     if !packages.is_empty() {
         lines.push(format!("✔ Uninstalled {} tool(s) ({}).", packages.len(), size(&packages)));
     }
-    if !files.is_empty() || packages.is_empty() {
+    if !files.is_empty() || (packages.is_empty() && !pruning) {
         let (done, size) = (files.len(), size(&files));
         lines.push(match r.disposal {
             Disposal::Trash => {
@@ -137,7 +145,11 @@ pub fn clean_report(r: &CleanReport) {
                 Outcome::Skipped(m) | Outcome::Failed(m) => m,
                 Outcome::Done => continue,
             };
-            t.add_row(vec![format!("{}: {why}", display_name(&o.item.path))]);
+            let what = match task_for(o.item.category.id) {
+                Some(_) => o.item.id.clone(),
+                None => display_name(&o.item.path),
+            };
+            t.add_row(vec![format!("{what}: {why}")]);
         }
         println!("\n{t}");
     }

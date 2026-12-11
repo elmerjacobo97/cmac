@@ -2,6 +2,8 @@
 
 use crate::domain::{NodeKind, ScanIssue, Via};
 use crate::domain::HistoryEntry;
+use crate::domain::{Battery, Disk, Load, Memory, Process};
+use std::time::Duration;
 use std::io;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -44,7 +46,41 @@ pub trait FileSystem: Send + Sync {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
 }
 
-/// The only way cmac removes anything. Implemented in infrastructure and reachable
+/// Read-only facts about the machine. `None` when something cannot be read.
+pub trait SystemInspector {
+    /// The volume holding `path`.
+    fn disk(&self, path: &Path) -> Option<Disk>;
+    fn memory(&self) -> Option<Memory>;
+    fn load(&self) -> Option<Load>;
+    /// The `limit` processes using the most CPU right now.
+    fn processes(&self, limit: usize) -> Vec<Process>;
+    fn uptime(&self) -> Option<Duration>;
+    fn battery(&self) -> Option<Battery>;
+}
+
+/// What a cleanup task would find.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    /// The program is not installed.
+    Missing,
+    Nothing,
+    Pending {
+        /// The program's own estimate; 0 when it cannot say.
+        bytes: u64,
+        /// Where it removes from, when only the program knows.
+        location: Option<PathBuf>,
+    },
+}
+
+/// Cleanups done by other programs. `run` is one of the two ways cmac removes things
+/// outside the `Trasher`; only `app::apply_prune` calls it.
+pub trait Maintenance: Send + Sync {
+    /// Reads only. `task` is an id of `rules::prune::TASKS`.
+    fn preview(&self, task: &str) -> io::Result<Preview>;
+    fn run(&self, command: &[&str]) -> io::Result<()>;
+}
+
+/// How cmac removes files. Implemented in infrastructure and reachable
 /// from core exclusively through `app::apply_clean`.
 pub trait Trasher {
     /// Move to the Trash (recoverable).

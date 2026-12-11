@@ -22,6 +22,8 @@ fn main() -> Result<()> {
     match command {
         Command::Scan(args) => run_scan(args)?,
         Command::Stats(args) => run_stats(args)?,
+        Command::Status(args) => run_status(args)?,
+        Command::Prune(args) => run_prune(args)?,
         Command::Clean(args) => run_clean(args)?,
         Command::Apps(args) => run_apps(args)?,
         Command::Tools(args) => run_tools(args)?,

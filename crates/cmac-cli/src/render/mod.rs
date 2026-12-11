@@ -3,7 +3,9 @@
 mod progress;
 mod scan;
 mod stats;
+mod status;
 mod plan;
+mod prune;
 mod apps;
 mod agents;
 mod history;
@@ -13,9 +15,11 @@ pub use agents::*;
 pub use apps::*;
 pub use history::*;
 pub use plan::*;
+pub use prune::*;
 pub use progress::*;
 pub use scan::*;
 pub use stats::*;
+pub use status::*;
 pub use tools::*;
 
 use cmac_core::domain::{Risk, ScanIssue, Size};

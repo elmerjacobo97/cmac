@@ -66,3 +66,21 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 
 `tools <name> --json` uses the shape of the other removing commands (`mode`, `items[]`, `skipped[]`, `results[]`) with `command: "tools"`. Item categories are `tool-package` (removed by its manager, not recoverable), `tool-files` and `tool-data`. `uninstall_commands[]` lists the commands that manager will run, or ran.
 
+## `prune --json`
+
+The shape of the other removing commands with `command: "prune"`. Item ids are the task names (`docker-build-cache`, `docker-dangling-images`, `docker-unused-images`, `pnpm-store`, `simulators`, `homebrew`); only tasks with something to do are listed. `commands[]` is what each item runs, in the order of `items`. `bytes` is the program's own estimate (0 when it cannot say) and estimates overlap, so do not add them up. `path` is where it removes from. Nothing goes to the Trash. Without `--ids`, `--apply` runs the `safe` tasks only.
+
+## `status --json`
+
+Read-only. Any field is null when it could not be read.
+
+| Field | Meaning |
+|---|---|
+| `disk.total_bytes`, `free_bytes` | The volume holding the home folder |
+| `memory.total_bytes`, `free_percent`, `swap_used_bytes` | As reported by macOS |
+| `cpu.load_averages`, `cores` | 1, 5 and 15 minute load |
+| `processes[]` | The busiest by CPU: `name`, `cpu_percent`, `memory_bytes` |
+| `uptime_seconds` | Since the last boot |
+| `battery.percent`, `state` | null on a Mac without a battery |
+| `safe_bytes` | Size of the `safe` categories; `clean` skips what is in use, so it may free less |
+| `trash_bytes` | null without permission to read the Trash |

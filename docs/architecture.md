@@ -121,3 +121,10 @@ An npm package may be installed under several prefixes. `copies.rs` takes the co
 
 Removing: `plan_tool` refuses blocked tools (`tool_blocks`: needed by another, base runtime, running, or unknown) and plans a `tool-package` item (or `tool-files` for own installers) plus `tool-data` items. `select_items` drops data unless picked by id. `apply_tool` removes the program first through the `PackageRemover` port, which runs the exact `Via::uninstall_command`; data is kept if the program stayed, if the folder holds a program that stays, or if another install uses it. History records package removals as permanent, and `run_flow` asks to type `uninstall`.
 
+## Status
+
+`status` reads the machine through the `SystemInspector` port (`cmac-infra-macos/src/system.rs`: `sysctl`, `memory_pressure`, `ps`, `pmset`, `df`) and reuses `stats` for what can be freed. Anything unreadable is `None`. It changes nothing, and there is deliberately no memory "cleaning".
+
+## Prune
+
+`rules/prune.rs` lists the tasks: id, risk, exact command and what it removes from. `plan_prune` asks the `Maintenance` port what there is to do and drops a task if anything it touches is on the ignore list. `select_tasks` keeps `safe` ones unless ids are given; `apply_prune` looks again before each command and reports `Permanent`. The adapter refuses a Docker host or buildx builder that is not local, both when previewing and running. `run_flow` asks to type `prune`.

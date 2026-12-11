@@ -5,6 +5,7 @@ use std::process::Command;
 pub struct Volume {
     pub mount: String,
     pub free_bytes: u64,
+    pub total_bytes: u64,
 }
 
 /// The volumes holding `paths`, each listed once, with their free space (`df`).
@@ -28,9 +29,10 @@ fn parse_df(out: &str) -> Vec<Volume> {
         let Some((before, mount)) = line.split_once("% ") else { continue };
         let fields: Vec<&str> = before.split_whitespace().collect();
         let Some(kb) = fields.len().checked_sub(2).and_then(|i| fields[i].parse::<u64>().ok()) else { continue };
+        let total = fields.len().checked_sub(4).and_then(|i| fields[i].parse::<u64>().ok()).unwrap_or(0);
         let mount = mount.trim_start().to_string();
         if !volumes.iter().any(|v| v.mount == mount) {
-            volumes.push(Volume { mount, free_bytes: kb * 1024 });
+            volumes.push(Volume { mount, free_bytes: kb * 1024, total_bytes: total * 1024 });
         }
     }
     volumes
@@ -46,8 +48,8 @@ mod tests {
                    /dev/disk3s1 100 60 40 60% /System/Volumes/Data\n\
                    map auto home 10 0 7 0% /Volumes/My Disk\n\
                    /dev/disk3s1 100 60 40 60% /System/Volumes/Data\n";
-        let v = |mount: &str, kb: u64| Volume { mount: mount.into(), free_bytes: kb * 1024 };
-        assert_eq!(parse_df(out), vec![v("/System/Volumes/Data", 40), v("/Volumes/My Disk", 7)]);
+        let v = |mount: &str, kb: u64, total: u64| Volume { mount: mount.into(), free_bytes: kb * 1024, total_bytes: total * 1024 };
+        assert_eq!(parse_df(out), vec![v("/System/Volumes/Data", 40, 100), v("/Volumes/My Disk", 7, 10)]);
     }
 
     #[test]

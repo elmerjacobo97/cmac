@@ -1,6 +1,6 @@
 # cmac
 
-> A macOS disk cleaner and app uninstaller for the terminal, written in Rust. Every removal is planned first (dry run), applied only with `--apply`, and goes to the Trash unless `--permanent` is passed. Exception: `cmac tools` removes package-manager installs with their own uninstall command, which is not recoverable from the Trash.
+> A macOS disk cleaner and app uninstaller for the terminal, written in Rust. Every removal is planned first (dry run), applied only with `--apply`, and goes to the Trash unless `--permanent` is passed. Exception: `cmac tools` removes package-manager installs with their own uninstall command, which is not recoverable from the Trash, and neither is anything `cmac prune` has Docker, pnpm, Homebrew or `simctl` remove.
 
 Rules for an agent that drives cmac on someone's Mac:
 
