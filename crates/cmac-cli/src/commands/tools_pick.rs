@@ -36,8 +36,8 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
                 label: t.name.clone(),
                 size: t.size + t.data_size,
                 date: None,
-                note: match &t.prefix {
-                    Some(p) => format!("{} in {}", t.via.as_str(), render::display_name(p)),
+                note: match render::tool_place(t) {
+                    Some(place) => format!("{} · {place}", t.via.as_str()),
                     None => t.via.as_str().into(),
                 },
                 detail: format!(

@@ -63,6 +63,25 @@ pub struct Tool {
     pub needed_by: Vec<String>,
     /// npm only: the folder it was installed under, when not the default one.
     pub prefix: Option<PathBuf>,
+    /// npm only: how many copies of this package are installed.
+    pub copies: usize,
+    /// With several copies: whether typing its command runs this one. `None` when unknown.
+    pub runs: Option<bool>,
+}
+
+impl Tool {
+    /// The Node version (fnm, nvm) this copy belongs to.
+    pub fn node_version(&self) -> Option<&str> {
+        let mut parts = self.prefix.as_deref()?.iter().filter_map(|p| p.to_str());
+        while let Some(part) = parts.next() {
+            match part {
+                "node-versions" => return parts.next(),
+                ".nvm" => return parts.nth(2),
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, Default)]

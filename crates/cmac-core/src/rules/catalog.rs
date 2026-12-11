@@ -279,6 +279,14 @@ pub mod projects {
     ];
 }
 
+/// macOS services that keep caches open. The user cannot quit them, so a summary of
+/// what is in use groups them together.
+pub const SYSTEM_PROCESSES: &[&str] = &[
+    "NotificationCenter", "UserEventAgent", "akd", "amsaccountsd", "appstoreagent", "assistantd", "bird",
+    "chronod", "cloudd", "duetexpertd", "familycircled", "nsurlsessiond", "passd", "remindd", "secd",
+    "suggestd", "trustd", "usernoted",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

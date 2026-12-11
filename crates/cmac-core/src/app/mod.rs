@@ -21,6 +21,7 @@ pub use agents::{apply_agents, list_agents};
 pub use dupes::{apply_dupes, plan_dupes};
 pub use large::{LargeOptions, apply_large, plan_large};
 pub use walk::FindError;
+pub use live::in_use_by;
 pub use scan::{ScanError, ScanOptions, scan};
 pub use clean::{CleanError, Selection, apply_clean, plan_clean};
 pub(crate) use clean::item_id;

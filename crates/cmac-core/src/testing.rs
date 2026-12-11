@@ -107,6 +107,32 @@ impl FakeFileSystem {
 }
 
 impl FileSystem for FakeFileSystem {
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        let mut out = PathBuf::new();
+        for part in path.components() {
+            out.push(part);
+            // Follow links, giving up on a loop.
+            for _ in 0..8 {
+                let Some(target) = self.targets.get(&out) else { break };
+                let joined = out.parent().unwrap_or(Path::new("/")).join(target);
+                out = PathBuf::new();
+                for c in joined.components() {
+                    match c {
+                        std::path::Component::ParentDir => {
+                            out.pop();
+                        }
+                        std::path::Component::CurDir => {}
+                        other => out.push(other),
+                    }
+                }
+            }
+        }
+        match self.entries.contains_key(&out) {
+            true => Ok(out),
+            false => Err(io::ErrorKind::NotFound.into()),
+        }
+    }
+
     fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
         self.targets.get(path).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
     }

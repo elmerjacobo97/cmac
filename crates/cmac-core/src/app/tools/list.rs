@@ -3,6 +3,7 @@
 use rayon::prelude::*;
 use std::path::{Component, Path, PathBuf};
 
+use super::copies::mark_copies;
 use crate::app::scan::{ScanOptions, scan};
 use crate::domain::{NodeKind, Skipped, Tool, ToolsReport, Via};
 use crate::ports::{FileSystem, Package, PackageInspector, ProgressSink};
@@ -12,6 +13,7 @@ pub fn list_tools(
     fs: &dyn FileSystem,
     packages: &dyn PackageInspector,
     home: &Path,
+    search: &[PathBuf],
     progress: &dyn ProgressSink,
 ) -> ToolsReport {
     let mut report = ToolsReport::default();
@@ -60,9 +62,12 @@ pub fn list_tools(
                 requested: p.requested,
                 needed_by: needed_by(&found, *via, &p.name),
                 prefix: p.prefix.clone(),
+                copies: 1,
+                runs: None,
             }
         })
         .collect();
+    mark_copies(fs, search, &mut report.tools);
     report
         .tools
         .sort_by(|a, b| (b.size + b.data_size).cmp(&(a.size + a.data_size)).then_with(|| a.name.cmp(&b.name)));

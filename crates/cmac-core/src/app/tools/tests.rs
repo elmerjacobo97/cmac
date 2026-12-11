@@ -39,7 +39,7 @@ fn lists_size_data_and_who_needs_what() {
         pkg("node", "/cellar/node", &[]),
         pkg("qwen-code", "/cellar/qwen-code", &["node"]),
     ]);
-    let r = list_tools(&disk(), &packages, Path::new(HOME), &NoProgress);
+    let r = list_tools(&disk(), &packages, Path::new(HOME), &[], &NoProgress);
     let names: Vec<_> = r.tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["node", "qwen-code"]);
     assert_eq!(r.tools[0].needed_by, ["qwen-code"]);
@@ -51,7 +51,7 @@ fn a_failing_manager_is_reported_and_the_rest_listed() {
     let mut packages = FakePackageInspector::default();
     packages.has(Via::Brew, vec![pkg("node", "/cellar/node", &[])]);
     packages.fails(Via::Npm);
-    let r = list_tools(&disk(), &packages, Path::new(HOME), &NoProgress);
+    let r = list_tools(&disk(), &packages, Path::new(HOME), &[], &NoProgress);
     assert_eq!(r.tools.len(), 1);
     assert_eq!(r.skipped[0].what, "npm");
 }
@@ -63,11 +63,11 @@ fn own_installs_need_their_program_and_do_not_count_it_as_data() {
     fs.file("/Users/me/.opencode/config", 100);
     let packages = FakePackageInspector::default();
     // Only leftovers: not installed.
-    assert!(list_tools(&fs, &packages, Path::new(HOME), &NoProgress).tools.is_empty());
+    assert!(list_tools(&fs, &packages, Path::new(HOME), &[], &NoProgress).tools.is_empty());
 
     fs.dir("/Users/me/.opencode/bin", 0);
     fs.file("/Users/me/.opencode/bin/opencode", 7_000);
-    let r = list_tools(&fs, &packages, Path::new(HOME), &NoProgress);
+    let r = list_tools(&fs, &packages, Path::new(HOME), &[], &NoProgress);
     assert_eq!(r.tools[0].via, Via::Own);
     assert_eq!((r.tools[0].size, r.tools[0].data_size), (7_000, 100));
 }
@@ -83,7 +83,7 @@ fn qwen() -> (FakeFileSystem, Vec<Tool>) {
         pkg("node", "/cellar/node", &[]),
         pkg("qwen-code", "/cellar/qwen-code", &["node"]),
     ]);
-    let tools = list_tools(&fs, &packages, Path::new(HOME), &NoProgress).tools;
+    let tools = list_tools(&fs, &packages, Path::new(HOME), &[], &NoProgress).tools;
     (fs, tools)
 }
 
@@ -167,7 +167,7 @@ fn names_can_be_shortened_but_not_ambiguous() {
     let mut packages = FakePackageInspector::default();
     packages.has(Via::Npm, vec![pkg("@me/forge", "/cellar/node", &[])]);
     packages.has(Via::Brew, vec![pkg("forge", "/cellar/qwen-code", &[])]);
-    let tools = list_tools(&disk(), &packages, Path::new(HOME), &NoProgress).tools;
+    let tools = list_tools(&disk(), &packages, Path::new(HOME), &[], &NoProgress).tools;
     assert_eq!(find_tool(&tools, "forge", None).unwrap().via, Via::Brew);
     assert_eq!(find_tool(&tools, "forge", Some(Via::Npm)).unwrap().name, "@me/forge");
     assert!(matches!(find_tool(&tools, "nope", None), Err(ToolError::NotFound(_))));
@@ -182,7 +182,7 @@ fn own_tools_take_every_command_that_points_into_them() {
     fs.link("/Users/me/.local/bin/cursor-agent", "/Users/me/.local/share/cursor-agent/v1/cursor-agent");
     fs.link("/Users/me/.local/bin/agent", "../share/cursor-agent/v1/cursor-agent");
     fs.link("/Users/me/.local/bin/other", "/Users/me/.local/share/cursor-agent-other/bin");
-    let r = list_tools(&fs, &FakePackageInspector::default(), Path::new(HOME), &NoProgress);
+    let r = list_tools(&fs, &FakePackageInspector::default(), Path::new(HOME), &[], &NoProgress);
     let names: Vec<_> = r.tools[0].paths.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
     assert_eq!(names, ["cursor-agent", "cursor-agent", "agent"]);
 }
@@ -193,7 +193,7 @@ fn two_copies_of_a_package_are_told_apart_and_removed_where_they_are() {
     let second = Package { prefix: Some("/Users/me/.local".into()), ..pkg("cc", "/cellar/qwen-code", &[]) };
     packages.has(Via::Npm, vec![pkg("cc", "/cellar/node", &[]), second]);
     let fs = disk();
-    let tools = list_tools(&fs, &packages, Path::new(HOME), &NoProgress).tools;
+    let tools = list_tools(&fs, &packages, Path::new(HOME), &[], &NoProgress).tools;
     assert!(matches!(find_tool(&tools, "cc", None), Err(ToolError::Ambiguous { .. })));
     let tool = find_tool(&tools, "/cellar/qwen-code", None).unwrap();
     assert_eq!(
@@ -205,4 +205,49 @@ fn two_copies_of_a_package_are_told_apart_and_removed_where_they_are() {
     let ignore = IgnoreList::default();
     apply_tool(&fs, &FakeAppInspector::default(), &r, &FakeTrasher::default(), Path::new(HOME), &ignore, &tools, tool, &plan, Disposal::Trash);
     assert_eq!(r.removed(), ["npm cc in /Users/me/.local"]);
+}
+
+// ---- several copies
+
+fn two_copies() -> (FakeFileSystem, FakePackageInspector) {
+    let mut fs = disk();
+    let fnm = "/Users/me/.local/share/fnm/node-versions/v24.1.0/installation";
+    for prefix in ["/brew", "/Users/me/.local", fnm] {
+        fs.dir(&format!("{prefix}/bin"), 0);
+        fs.dir(&format!("{prefix}/lib/node_modules/pw"), 0);
+        fs.file(&format!("{prefix}/lib/node_modules/pw/cli.js"), 10);
+        fs.link(&format!("{prefix}/bin/playwright"), "../lib/node_modules/pw/cli.js");
+    }
+    // fnm puts a link to the active version on the PATH.
+    fs.link("/Users/me/shell", fnm);
+    let at = |prefix: &str| Package {
+        prefix: (prefix != "/brew").then(|| prefix.into()),
+        ..pkg("pw", &format!("{prefix}/lib/node_modules/pw"), &[])
+    };
+    let mut packages = FakePackageInspector::default();
+    packages.has(Via::Npm, vec![at("/brew"), at("/Users/me/.local"), at(fnm)]);
+    (fs, packages)
+}
+
+fn running(search: &[&str]) -> Vec<(Option<String>, usize, Option<bool>)> {
+    let (fs, packages) = two_copies();
+    let search: Vec<_> = search.iter().map(Into::into).collect();
+    let mut tools = list_tools(&fs, &packages, Path::new(HOME), &search, &NoProgress).tools;
+    tools.sort_by_key(|t| t.prefix.clone());
+    tools.iter().map(|t| (t.node_version().map(String::from), t.copies, t.runs)).collect()
+}
+
+#[test]
+fn the_copy_first_on_the_path_is_the_one_that_runs() {
+    let node = Some("v24.1.0".to_string());
+    assert_eq!(
+        running(&["/Users/me/.local/bin", "/brew/bin"]),
+        [(None, 3, Some(false)), (None, 3, Some(true)), (node.clone(), 3, Some(false))]
+    );
+    assert_eq!(running(&["/Users/me/shell/bin", "/brew/bin"])[2], (node, 3, Some(true)));
+}
+
+#[test]
+fn nothing_is_claimed_when_no_copy_is_on_the_path() {
+    assert!(running(&["/usr/bin"]).iter().all(|(_, copies, runs)| *copies == 3 && runs.is_none()));
 }

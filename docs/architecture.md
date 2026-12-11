@@ -109,9 +109,15 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 
 Some caches keep file contents in one folder that sibling folders symlink into (`~/.cache/huggingface/hub/blobs`). Such a store (`SHARED_STORES` in `rules/catalog.rs`) is planned and removed only together with every folder that links into it. `apply_clean` removes stores last and re-checks against what actually left, so an unticked, ignored, in-use or failed folder keeps the store. Linking folders are listed even at 0 B, otherwise the store could never go.
 
+## In-use summary
+
+Without `-v` the CLI folds everything skipped as in use into one paragraph. `in_use_by` (next to the reasons in `app/live.rs`) names the owner, grouping `SYSTEM_PROCESSES` as macOS. JSON keeps every item.
+
 ## Command-line tools
 
 `list_tools` asks each manager through the `PackageInspector` port (`cmac-infra-macos/src/packages/`, one parser per manager) and adds the tools of `rules/tools.rs` that have their own installer. A manager that fails is reported under `skipped`; one that is not installed is silent. `npm` is also asked about other known prefixes. An own installer takes every link in `~/.local/bin` that points into it. Sizes come from `scan`, and a program installed inside its data folder is counted once.
+
+An npm package may be installed under several prefixes. `copies.rs` takes the commands each copy put in `<prefix>/bin` and marks the copy that wins on the `PATH` the frontend passed in (`runs`); when none is found, nothing is claimed.
 
 Removing: `plan_tool` refuses blocked tools (`tool_blocks`: needed by another, base runtime, running, or unknown) and plans a `tool-package` item (or `tool-files` for own installers) plus `tool-data` items. `select_items` drops data unless picked by id. `apply_tool` removes the program first through the `PackageRemover` port, which runs the exact `Via::uninstall_command`; data is kept if the program stayed, if the folder holds a program that stays, or if another install uses it. History records package removals as permanent, and `run_flow` asks to type `uninstall`.
 

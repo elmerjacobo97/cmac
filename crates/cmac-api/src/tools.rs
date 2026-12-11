@@ -28,6 +28,10 @@ pub struct ToolDto {
     pub needed_by: Vec<String>,
     /// npm only: set for a copy outside the default folder.
     pub prefix: Option<String>,
+    /// npm only: copies of this package installed.
+    pub copies: usize,
+    /// With several copies: whether its command runs this one. `null` when unknown.
+    pub runs: Option<bool>,
 }
 
 impl ToolsOutput {
@@ -50,6 +54,8 @@ impl ToolsOutput {
                     requested: t.requested,
                     needed_by: t.needed_by.clone(),
                     prefix: t.prefix.as_ref().map(|p| p.display().to_string()),
+                    copies: t.copies,
+                    runs: t.runs,
                 })
                 .collect(),
             skipped: report

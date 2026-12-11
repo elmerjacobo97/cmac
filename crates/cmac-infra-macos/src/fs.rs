@@ -39,6 +39,10 @@ impl FileSystem for StdFileSystem {
         fs::read_link(path)
     }
 
+    fn canonicalize(&self, path: &Path) -> io::Result<std::path::PathBuf> {
+        fs::canonicalize(path)
+    }
+
     fn stat(&self, path: &Path) -> io::Result<FsEntry> {
         Ok(entry(path, &fs::symlink_metadata(path)?))
     }

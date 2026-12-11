@@ -1,9 +1,9 @@
 //! Plans and results of the commands that remove things.
 
 use cmac_api::VolumeDto;
-use cmac_core::app::IGNORED_REASON;
+use cmac_core::app::{IGNORED_REASON, in_use_by};
 use cmac_core::rules::tools::PACKAGE;
-use cmac_core::domain::{CleanPlan, CleanReport, Disposal, DupesPlan, Outcome, Size};
+use cmac_core::domain::{CleanPlan, CleanReport, Disposal, DupesPlan, Outcome, Size, Skipped};
 use comfy_table::{Attribute, Cell, CellAlignment, Color};
 use std::path::Path;
 
@@ -65,9 +65,40 @@ pub fn clean_plan(plan: &CleanPlan, verbose: bool) {
         }
         println!("\n Total: {} in {} items", Size(plan.total()), plan.items.len());
     }
-    for s in &plan.skipped {
+    for s in plan.skipped.iter().filter(|s| verbose || in_use_by(&s.reason).is_none()) {
         println!(" ⚠ skipped {}: {}", s.what, s.reason);
     }
+    if !verbose && let Some(summary) = in_use_summary(&plan.skipped) {
+        println!("{summary}");
+    }
+}
+
+/// One short paragraph for everything left alone because it is in use.
+fn in_use_summary(skipped: &[Skipped]) -> Option<String> {
+    let mut owners: Vec<(&str, usize)> = Vec::new();
+    for owner in skipped.iter().filter_map(|s| in_use_by(&s.reason)) {
+        match owners.iter_mut().find(|o| o.0 == owner) {
+            Some(o) => o.1 += 1,
+            None => owners.push((owner, 1)),
+        }
+    }
+    owners.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    let total: usize = owners.iter().map(|o| o.1).sum();
+    let what = match total {
+        0 => return None,
+        1 => "1 item left alone because it is".to_string(),
+        n => format!("{n} items left alone because they are"),
+    };
+    let more = owners.len().saturating_sub(6);
+    let mut names: Vec<String> = owners
+        .iter()
+        .take(6)
+        .map(|(name, n)| if *n > 1 { format!("{name} ({n})") } else { name.to_string() })
+        .collect();
+    if more > 0 {
+        names.push(format!("and {more} more"));
+    }
+    Some(format!(" ⚠ {what} in use: {}.\n   Quit an app to free its items. Use -v to see each one.", names.join(", ")))
 }
 
 pub fn clean_report(r: &CleanReport) {
@@ -175,5 +206,24 @@ pub fn free_space(volumes: &[VolumeDto], disposal: Disposal) {
             Disposal::Trash => " (unchanged until you empty the Trash)".into(),
         };
         println!(" Free space on {name}: {}{change}", Size(v.free_bytes_after));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summarizes_only_what_is_in_use() {
+        let skip = |reason: &str| Skipped { what: "/x".into(), reason: reason.into() };
+        let skipped = [
+            skip("in use: Raycast has a.log open"),
+            skip("in use by akd"),
+            skip("in use by passd"),
+            skip("protected by your ignore list"),
+        ];
+        let text = in_use_summary(&skipped).unwrap();
+        assert!(text.starts_with(" ⚠ 3 items left alone because they are in use: macOS (2), Raycast."), "{text}");
+        assert!(in_use_summary(&skipped[3..]).is_none());
     }
 }

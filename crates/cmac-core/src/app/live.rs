@@ -10,7 +10,7 @@
 use super::apps::{Installed, claims, discover, strip_decorations, valid_id};
 use crate::domain::PlanItem;
 use crate::ports::{AppInspector, FileSystem, OpenFile};
-use crate::rules::OWNED_BY_APP;
+use crate::rules::{OWNED_BY_APP, SYSTEM_PROCESSES};
 use crate::rules::apps::GENERIC_NAMES;
 use std::path::{Path, PathBuf};
 
@@ -74,6 +74,19 @@ impl Liveness {
     }
 }
 
+/// Who is using a skipped item, read back from the reasons `check` writes.
+/// System services are all "macOS". `None` for any other reason.
+pub fn in_use_by(reason: &str) -> Option<&str> {
+    let process = if let Some(rest) = reason.strip_prefix("in use: ") {
+        rest.split_once(" has ")?.0
+    } else if let Some(process) = reason.strip_prefix("in use by ") {
+        process
+    } else {
+        reason.strip_suffix(" is running; quit it first")?
+    };
+    Some(if SYSTEM_PROCESSES.contains(&process) { "macOS" } else { process })
+}
+
 /// The running app a cache folder belongs to: by bundle id (`com.foo.app`, `com.foo.app.helper`)
 /// or by the app's name (`Firefox`), never by a generic name.
 fn running_owner<'a>(name: &str, apps: &'a [Installed]) -> Option<&'a Installed> {
@@ -87,4 +100,18 @@ fn running_owner<'a>(name: &str, apps: &'a [Installed]) -> Option<&'a Installed>
         return None;
     }
     apps.iter().find(|a| a.has_name(&key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_who_is_using_an_item() {
+        assert_eq!(in_use_by("in use: Raycast has async.log open"), Some("Raycast"));
+        assert_eq!(in_use_by("in use by UserEventAgent"), Some("macOS"));
+        assert_eq!(in_use_by("Zed is running; quit it first"), Some("Zed"));
+        assert_eq!(in_use_by("cannot tell whether it is in use (x)"), None);
+        assert_eq!(in_use_by("protected by your ignore list"), None);
+    }
 }

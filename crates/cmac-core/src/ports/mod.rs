@@ -40,6 +40,8 @@ pub trait FileSystem: Send + Sync {
     fn read_dir(&self, path: &Path) -> io::Result<DirListing>;
     /// Where a symlink points, as written (it may be relative).
     fn read_link(&self, path: &Path) -> io::Result<PathBuf>;
+    /// `path` with every symlink along it followed.
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
 }
 
 /// The only way cmac removes anything. Implemented in infrastructure and reachable

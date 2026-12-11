@@ -93,7 +93,7 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Trash by default.** Items are moved to the Trash (recoverable). `--permanent` deletes for good and asks you to type `delete`. The one exception: `cmac tools` removes package-manager installs with their manager, which does not use the Trash.
 - **Plan, then apply.** Item ids are stable. `--apply` re-plans against the live disk, only touches items that still match, and re-validates each one right before acting.
 - **Protected paths.** `/System`, `/usr`, `/Library`, `/Applications`, your home folder, `~/Library`, `~/Documents`, `~/.ssh` and friends are never removed. Items must sit strictly inside the allowed folders; `..` tricks and look-alike paths are rejected.
-- **Nothing in use is touched.** `clean` skips any item a running process has a file open in (checked with `lsof`), and any `~/Library/Caches` folder whose app is running. If cmac cannot tell, it skips. The check runs again right before removal.
+- **Nothing in use is touched.** `clean` skips any item a running process has a file open in (checked with `lsof`), and any `~/Library/Caches` folder whose app is running. If cmac cannot tell, it skips. The check runs again right before removal. The plan sums these up in one line; `-v` lists each one.
 - **Symlinks are never followed.** A link is removed as a link; its target is never touched (tested).
 - **Things cmac will not do**: Docker data (`docker system prune`), iOS simulators (`xcrun simctl delete unavailable`), iOS backups, Xcode archives, system files, Apple apps. It points you to the right tool instead.
 - **Your files need your pick.** Installer files, large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
@@ -215,7 +215,7 @@ $ cmac uninstall raycast
 
 ### Command-line tools
 
-`cmac tools` lists what Homebrew, `npm -g`, `uv tool`, `pipx` and `cargo install` installed, plus tools with their own installer (claude, codex, cursor-agent, opencode, bun), with their size and the config and history folders they keep in your home. Without a name it only reads.
+`cmac tools` lists what Homebrew, `npm -g`, `uv tool`, `pipx` and `cargo install` installed, plus tools with their own installer (claude, codex, cursor-agent, opencode, bun), with their size and the config and history folders they keep in your home. Without a name it only reads. When an npm package is installed more than once, the note marks the copy that `runs` on your `PATH` and the Node version of the others.
 
 ```bash
 cmac tools                 # biggest first

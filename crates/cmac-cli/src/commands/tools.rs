@@ -38,7 +38,8 @@ pub fn run_tools(args: ToolsArgs) -> Result<()> {
 
 pub(super) fn read_tools(json: bool, home: &std::path::Path) -> ToolsReport {
     let packages = MacPackages::in_home(home);
-    busy(json, "Asking package managers", || list_tools(&StdFileSystem, &packages, home, &NoProgress))
+    let search: Vec<_> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    busy(json, "Asking package managers", || list_tools(&StdFileSystem, &packages, home, &search, &NoProgress))
 }
 
 fn list(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
