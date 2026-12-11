@@ -104,7 +104,7 @@ fn in_use_summary(skipped: &[Skipped]) -> Option<String> {
 
 pub fn clean_report(r: &CleanReport) {
     let (packages, files): (Vec<_>, Vec<_>) =
-        r.outcomes.iter().filter(|o| o.outcome == Outcome::Done).partition(|o| o.item.category.id == PACKAGE.id);
+        r.outcomes.iter().filter(|o| o.outcome.is_done()).partition(|o| o.item.category.id == PACKAGE.id);
     let size = |list: &[&cmac_core::domain::ItemOutcome]| Size(list.iter().map(|o| o.item.size).sum());
     let skipped: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Skipped(_))).collect();
     let failed: Vec<_> = r.outcomes.iter().filter(|o| matches!(o.outcome, Outcome::Failed(_))).collect();
@@ -143,7 +143,7 @@ pub fn clean_report(r: &CleanReport) {
         for o in list.iter().take(10) {
             let why = match &o.outcome {
                 Outcome::Skipped(m) | Outcome::Failed(m) => m,
-                Outcome::Done => continue,
+                Outcome::Done(_) => continue,
             };
             let what = match task_for(o.item.category.id) {
                 Some(_) => o.item.id.clone(),

@@ -53,9 +53,31 @@ impl CleanPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Done,
+    /// With where it landed, when it went to the Trash.
+    Done(Option<Trashed>),
     Skipped(String),
     Failed(String),
+}
+
+impl Outcome {
+    pub fn is_done(&self) -> bool {
+        matches!(self, Outcome::Done(_))
+    }
+}
+
+/// Inode identity: the same file keeps it when it is moved within a volume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+/// An item that was moved to the Trash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trashed {
+    pub path: PathBuf,
+    /// `None` when it could not be read; such an item is never restored.
+    pub id: Option<FileId>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,7 +94,7 @@ pub struct CleanReport {
 
 impl CleanReport {
     pub fn done_bytes(&self) -> u64 {
-        self.outcomes.iter().filter(|o| o.outcome == Outcome::Done).map(|o| o.item.size).sum()
+        self.outcomes.iter().filter(|o| o.outcome.is_done()).map(|o| o.item.size).sum()
     }
 
     pub fn count(&self, f: impl Fn(&Outcome) -> bool) -> usize {

@@ -63,7 +63,7 @@ pub fn apply_clean(
             Err(why) => Outcome::Skipped(why),
             Ok(()) => dispose(trasher, item, disposal),
         };
-        if outcome == Outcome::Done {
+        if outcome.is_done() {
             gone.insert(item.path.clone());
         }
         outcomes.push(ItemOutcome { item: item.clone(), outcome });

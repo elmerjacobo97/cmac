@@ -1,7 +1,7 @@
 //! Ports: contracts that infrastructure must implement.
 
 use crate::domain::{NodeKind, ScanIssue, Via};
-use crate::domain::HistoryEntry;
+use crate::domain::{HistoryEntry, Trashed};
 use crate::domain::{Battery, Disk, Load, Memory, Process};
 use std::time::Duration;
 use std::io;
@@ -9,12 +9,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Inode identity (to avoid counting hardlinks twice).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FileId {
-    pub dev: u64,
-    pub ino: u64,
-}
+pub use crate::domain::FileId;
 
 #[derive(Debug, Clone)]
 pub struct FsEntry {
@@ -83,8 +78,8 @@ pub trait Maintenance: Send + Sync {
 /// How cmac removes files. Implemented in infrastructure and reachable
 /// from core exclusively through `app::apply_clean`.
 pub trait Trasher {
-    /// Move to the Trash (recoverable).
-    fn trash(&self, path: &Path) -> io::Result<()>;
+    /// Move to the Trash (recoverable). Says where it landed, when the system tells.
+    fn trash(&self, path: &Path) -> io::Result<Option<Trashed>>;
     /// Delete for good. Must never follow symlinks.
     fn remove_permanently(&self, path: &Path) -> io::Result<()>;
 }
@@ -108,13 +103,19 @@ pub struct HistoryRead {
 }
 
 impl<T: Trasher + ?Sized> Trasher for &T {
-    fn trash(&self, path: &Path) -> io::Result<()> {
+    fn trash(&self, path: &Path) -> io::Result<Option<Trashed>> {
         (**self).trash(path)
     }
 
     fn remove_permanently(&self, path: &Path) -> io::Result<()> {
         (**self).remove_permanently(path)
     }
+}
+
+/// Puts things back from the Trash. Reachable only from `app::apply_undo`.
+pub trait Restorer {
+    /// Moves `from` to `to`, creating missing parent folders. Must fail if `to` exists.
+    fn restore(&self, from: &Path, to: &Path) -> io::Result<()>;
 }
 
 /// Where the record of removed items is kept.

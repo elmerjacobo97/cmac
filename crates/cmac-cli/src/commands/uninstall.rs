@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail};
 use cmac_api::CleanOutput;
 use cmac_core::app::{Guarded, apply_orphans, apply_uninstall, plan_orphans, plan_uninstall};
-use cmac_core::domain::{CleanReport, Outcome, PlanItem};
+use cmac_core::domain::{CleanReport, PlanItem};
 use cmac_infra_macos::{MacAppInspector, MacTrasher, StdFileSystem};
 
 use crate::cli::UninstallArgs;
@@ -92,7 +92,7 @@ pub(super) fn app_query(query: &str) -> Result<String> {
 }
 
 pub(super) fn launch_agents_note(r: &CleanReport) {
-    if r.outcomes.iter().any(|o| o.outcome == Outcome::Done && o.item.category.id == "app-launch-agents") {
+    if r.outcomes.iter().any(|o| o.outcome.is_done() && o.item.category.id == "app-launch-agents") {
         println!(" Removed launch agents stay loaded until you log out (or `launchctl bootout gui/$UID <plist>`).");
     }
 }

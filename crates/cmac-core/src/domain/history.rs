@@ -1,4 +1,4 @@
-use super::{Disposal, Size};
+use super::{Disposal, Size, Trashed};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -14,6 +14,8 @@ pub struct HistoryEntry {
     pub size: u64,
     /// `None` when it was removed; the error otherwise.
     pub error: Option<String>,
+    /// Where it went, if it went to the Trash. Absent in records made before `undo`.
+    pub trashed: Option<Trashed>,
 }
 
 /// The entries of one `--apply`.

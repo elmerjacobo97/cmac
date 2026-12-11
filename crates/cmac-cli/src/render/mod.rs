@@ -10,10 +10,12 @@ mod apps;
 mod agents;
 mod history;
 mod tools;
+mod undo;
 
 pub use agents::*;
 pub use apps::*;
 pub use history::*;
+use history::since;
 pub use plan::*;
 pub use prune::*;
 pub use progress::*;
@@ -21,6 +23,7 @@ pub use scan::*;
 pub use stats::*;
 pub use status::*;
 pub use tools::*;
+pub use undo::*;
 
 use cmac_core::domain::{Risk, ScanIssue, Size};
 use comfy_table::presets::UTF8_FULL_CONDENSED;

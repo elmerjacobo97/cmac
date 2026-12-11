@@ -1,4 +1,4 @@
-use cmac_core::domain::{Disposal, HistoryEntry};
+use cmac_core::domain::{Disposal, FileId, HistoryEntry, Trashed};
 use cmac_core::ports::{HistoryLog, HistoryRead};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
@@ -58,6 +58,9 @@ fn encode(e: &HistoryEntry) -> Value {
         "path": e.path.to_string_lossy(),
         "bytes": e.size,
         "error": e.error,
+        "trash_path": e.trashed.as_ref().map(|t| t.path.to_string_lossy()),
+        "dev": e.trashed.as_ref().and_then(|t| t.id).map(|i| i.dev),
+        "ino": e.trashed.as_ref().and_then(|t| t.id).map(|i| i.ino),
     })
 }
 
@@ -76,6 +79,11 @@ fn decode(line: &str) -> Option<HistoryEntry> {
         path: PathBuf::from(text("path")?),
         size: v.get("bytes")?.as_u64()?,
         error: text("error"),
+        trashed: text("trash_path").map(|path| {
+            let number = |k: &str| v.get(k).and_then(Value::as_u64);
+            let id = number("dev").zip(number("ino")).map(|(dev, ino)| FileId { dev, ino });
+            Trashed { path: path.into(), id }
+        }),
     })
 }
 
@@ -92,7 +100,20 @@ mod tests {
             path: path.into(),
             size: 42,
             error: error.map(String::from),
+            trashed: None,
         }
+    }
+
+    #[test]
+    fn keeps_where_an_item_went_and_reads_old_records() {
+        let home = tempfile::tempdir().unwrap();
+        let log = FileHistory::in_home(home.path());
+        let mut moved = entry("/a", None);
+        moved.trashed = Some(Trashed { path: "/t/.Trash/a".into(), id: Some(FileId { dev: 1, ino: 2 }) });
+        log.append(std::slice::from_ref(&moved)).unwrap();
+        let old = r#"{"at":1000,"command":"clean","mode":"trash","category":"user-caches","path":"/b","bytes":42,"error":null}"#;
+        writeln!(OpenOptions::new().append(true).open(log.path()).unwrap(), "{old}").unwrap();
+        assert_eq!(log.read().unwrap().entries, vec![moved, entry("/b", None)]);
     }
 
     #[test]

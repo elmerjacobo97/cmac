@@ -18,6 +18,7 @@
 - **Reclaimable space by category**: caches, logs, Xcode, Homebrew, npm, Cargo, Gradle, `node_modules`, `target/`… each with a risk level and advice
 - **Safe cleaning**: plan first, then apply exactly what you approved; dry run and Trash by default
 - **App uninstaller**: removes the `.app` plus its files in `~/Library` (caches, preferences, containers, group containers, saved state, cookies, launch agents…), and finds data left by apps you already deleted
+- **Undo**: puts back what cmac moved to the Trash, without overwriting anything
 - **Duplicate finder**: identical files by size and BLAKE3 hash; one copy is always kept and re-verified before the others go
 - **Large and old files**: the biggest files in the folders you choose, optionally untouched for months
 - **Background jobs**: every launch agent and daemon, who installed it, whether it is loaded, and which ones are broken
@@ -82,6 +83,7 @@ cmac agents                         # Background launch agents, broken ones flag
 cmac tools                          # Command-line tools: who installed them and what they take
 cmac status                         # Disk, memory, CPU, uptime and what can be freed
 cmac prune                          # What Docker, pnpm, Homebrew and simulators can clean up
+cmac undo                           # What can be put back from the Trash (--apply does it)
 cmac skill install                  # Teach your AI agent to use cmac safely
 ```
 
@@ -101,7 +103,7 @@ Every command takes `--json`. Removing commands are dry runs until you add `--ap
 - **Your files need your pick.** Installer files, large files and orphaned app data require `--ids`. `review` categories (Downloads, `~/.cache`…) are only included when you name them.
 - **Non-interactive use is explicit.** Outside a terminal, and with `--json`, `--apply` also needs `--yes`.
 - **Your ignore list.** Paths in `~/.config/cmac/ignore` are never removed (see below).
-- **Everything removed is recorded.** `cmac history` shows what, when and how.
+- **Everything removed is recorded.** `cmac history` shows what, when and how, and `cmac undo` puts back what went to the Trash.
 - Removal goes through two small adapters (the Trash, and the package managers' own uninstall); the rest of the code cannot delete anything.
 
 ### Pick on screen
@@ -301,6 +303,19 @@ $ cmac history
 
 `-n` sets how many runs to show, `--verbose` lists every item, `--json` is available.
 
+### Undo
+
+```bash
+cmac undo                  # what the last cleanup left in the Trash
+cmac undo --apply          # put it back, after confirming
+cmac undo --runs 3         # the last three cleanups
+cmac undo --ids c-… --apply   # only some items
+```
+
+- Only for items moved to the Trash by cmac 0.6.0 or later. Not for `--permanent`, `prune`, tools removed by a package manager, or after the Trash is emptied.
+- Nothing is overwritten: if something is already at the original path (an app that rebuilt its cache), that item is skipped.
+- cmac remembers which file went to the Trash, so a different file with the same name is never brought back.
+
 ### Launch agents
 
 `cmac agents` lists `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`: what runs, whether it starts at login or is kept alive, whether it is loaded, which app installed it, and whether it can still run.
@@ -382,7 +397,7 @@ cargo run -p cmac-cli -- stats
 
 ## Known Limitations
 
-- Moving to the Trash does not free space until you empty it. cmac uses `NSFileManager`, which needs no extra permissions; Finder's "Put Back" may not be offered, but items can be dragged out of the Trash.
+- Moving to the Trash does not free space until you empty it. cmac uses `NSFileManager`, which needs no extra permissions; Finder's "Put Back" may not be offered, but `cmac undo` or dragging them out of the Trash works.
 - `scan /` skips `/System/Volumes` so the Data volume is not counted twice; totals can differ a few percent from `df` (snapshots, unreadable paths).
 - `uninstall` does not remove system-wide files or apps outside `/Applications` and `~/Applications`. Apps whose `.app` is a symlink (Safari) are not listed.
 - Login items registered in System Settings › General › Login Items are not listed by `agents` (reading them needs admin rights).

@@ -249,7 +249,7 @@ mod tests {
         let p = plan(&fs, &h);
         let t = FakeTrasher::default();
         let r = apply_dupes(&fs, &h, &t, Path::new(HOME), &roots(), &p, Disposal::Trash);
-        assert_eq!(r.count(|o| *o == Outcome::Done), 2);
+        assert_eq!(r.count(|o| o.is_done()), 2);
         assert!(!t.trashed().contains(&PathBuf::from("/Users/me/Documents/a.bin")));
     }
 

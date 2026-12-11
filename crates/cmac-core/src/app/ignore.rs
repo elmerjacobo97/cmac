@@ -4,7 +4,7 @@
 //! allowed. It fails closed: a line cmac does not understand is an error, never skipped.
 //! A listed path protects itself, everything inside it, and any folder that contains it.
 
-use crate::domain::{CleanPlan, Skipped, UninstallPlan};
+use crate::domain::{CleanPlan, Skipped, Trashed, UninstallPlan};
 use crate::ports::Trasher;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -105,7 +105,7 @@ impl<'a, T: Trasher> Guarded<'a, T> {
 }
 
 impl<T: Trasher> Trasher for Guarded<'_, T> {
-    fn trash(&self, path: &Path) -> io::Result<()> {
+    fn trash(&self, path: &Path) -> io::Result<Option<Trashed>> {
         self.check(path)?;
         self.inner.trash(path)
     }

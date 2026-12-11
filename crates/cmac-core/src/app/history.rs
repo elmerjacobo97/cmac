@@ -14,9 +14,9 @@ pub fn record_history(log: &dyn HistoryLog, command: &str, report: &CleanReport,
         .outcomes
         .iter()
         .filter_map(|o| {
-            let error = match &o.outcome {
-                Outcome::Done => None,
-                Outcome::Failed(why) => Some(why.clone()),
+            let (error, trashed) = match &o.outcome {
+                Outcome::Done(trashed) => (None, trashed.clone()),
+                Outcome::Failed(why) => (Some(why.clone()), None),
                 Outcome::Skipped(_) => return None,
             };
             Some(HistoryEntry {
@@ -28,6 +28,7 @@ pub fn record_history(log: &dyn HistoryLog, command: &str, report: &CleanReport,
                 path: o.item.path.clone(),
                 size: o.item.size,
                 error,
+                trashed,
             })
         })
         .collect();
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn records_removed_and_failed_but_not_skipped() {
         let log = FakeHistoryLog::default();
-        let r = report(&[("/a", Outcome::Done), ("/b", Outcome::Skipped("in use".into())), ("/c", Outcome::Failed("denied".into()))]);
+        let r = report(&[("/a", Outcome::Done(None)), ("/b", Outcome::Skipped("in use".into())), ("/c", Outcome::Failed("denied".into()))]);
         record_history(&log, "clean", &r, at(100)).unwrap();
         let h = history(&log, 10).unwrap();
         assert_eq!(h.runs.len(), 1);
@@ -91,7 +92,7 @@ mod tests {
     fn runs_are_newest_first_and_limited() {
         let log = FakeHistoryLog::default();
         for (cmd, t) in [("clean", 1), ("large", 2), ("dupes", 3)] {
-            record_history(&log, cmd, &report(&[("/a", Outcome::Done), ("/b", Outcome::Done)]), at(t)).unwrap();
+            record_history(&log, cmd, &report(&[("/a", Outcome::Done(None)), ("/b", Outcome::Done(None))]), at(t)).unwrap();
         }
         let h = history(&log, 2).unwrap();
         assert_eq!(h.runs.iter().map(|r| r.command.as_str()).collect::<Vec<_>>(), ["dupes", "large"]);

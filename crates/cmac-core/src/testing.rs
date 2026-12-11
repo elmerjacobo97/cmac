@@ -190,10 +190,10 @@ impl FakeTrasher {
 }
 
 impl Trasher for FakeTrasher {
-    fn trash(&self, path: &Path) -> io::Result<()> {
+    fn trash(&self, path: &Path) -> io::Result<Option<crate::domain::Trashed>> {
         self.check(path)?;
         self.trashed.lock().unwrap().push(path.to_path_buf());
-        Ok(())
+        Ok(None)
     }
 
     fn remove_permanently(&self, path: &Path) -> io::Result<()> {
@@ -456,6 +456,25 @@ impl Maintenance for FakeMaintenance {
 
     fn run(&self, command: &[&str]) -> io::Result<()> {
         self.ran.lock().unwrap().push(command.join(" "));
+        Ok(())
+    }
+}
+
+/// Records what would be put back.
+#[derive(Default)]
+pub struct FakeRestorer {
+    restored: Mutex<Vec<(PathBuf, PathBuf)>>,
+}
+
+impl FakeRestorer {
+    pub fn restored(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.restored.lock().unwrap().clone()
+    }
+}
+
+impl crate::ports::Restorer for FakeRestorer {
+    fn restore(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.restored.lock().unwrap().push((from.to_path_buf(), to.to_path_buf()));
         Ok(())
     }
 }

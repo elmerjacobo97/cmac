@@ -249,7 +249,7 @@ fn one_failure_does_not_stop_the_rest() {
     t.fail_on("/Users/me/Library/Caches/com.app.a");
     let r = apply(&fs, &t, &p, Disposal::Trash);
     assert_eq!(r.count(|o| matches!(o, Outcome::Failed(_))), 1);
-    assert_eq!(r.count(|o| *o == Outcome::Done), 1);
+    assert_eq!(r.count(|o| o.is_done()), 1);
     assert_eq!(r.done_bytes(), 2_000);
 }
 

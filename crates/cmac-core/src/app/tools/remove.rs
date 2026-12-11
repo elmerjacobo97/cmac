@@ -193,12 +193,12 @@ pub fn apply_tool(
             let outcome = match refused.map_or_else(|| check_path(fs, home, item), Err) {
                 Err(why) => Outcome::Skipped(why),
                 Ok(()) if item.category.id == PACKAGE.id => match remover.uninstall(tool.via, &tool.name, tool.prefix.as_deref()) {
-                    Ok(()) => Outcome::Done,
+                    Ok(()) => Outcome::Done(None),
                     Err(e) => Outcome::Failed(e.to_string()),
                 },
                 Ok(()) => dispose(trasher, item, disposal),
             };
-            if outcome == Outcome::Done {
+            if outcome.is_done() {
                 // The manager removes every path of its package.
                 match item.category.id == PACKAGE.id {
                     true => gone.extend(tool.paths.iter().cloned()),

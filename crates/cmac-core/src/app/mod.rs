@@ -16,6 +16,7 @@ mod scan;
 mod stats;
 mod status;
 mod tools;
+mod undo;
 mod walk;
 
 pub use apps::{UninstallError, apply_orphans, apply_uninstall, list_apps, plan_orphans, plan_uninstall, uninstall_blocks};
@@ -32,5 +33,6 @@ pub use status::status;
 pub use prune::{PruneError, apply_prune, plan_prune, select_tasks};
 pub use tools::{ToolError, apply_tool, find_tool, list_tools, plan_tool, select_items, tool_blocks};
 pub use history::{history, record_history};
+pub use undo::{UndoError, UndoOptions, apply_undo, plan_undo};
 pub use installer::{apply_installers, plan_installers};
 pub use ignore::{Guarded, IGNORED_REASON, IgnoreError, IgnoreList};

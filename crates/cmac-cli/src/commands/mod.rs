@@ -14,6 +14,7 @@ mod skill_cmd;
 mod status;
 mod tools;
 mod tools_pick;
+mod undo;
 
 pub use agents::run_agents;
 pub use clean::run_clean;
@@ -24,6 +25,7 @@ pub use prune::run_prune;
 pub use skill_cmd::run_skill;
 pub use status::run_status;
 pub use tools::run_tools;
+pub use undo::run_undo;
 pub use uninstall::run_uninstall;
 
 use anyhow::{Context, Result};

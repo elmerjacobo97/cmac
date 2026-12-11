@@ -88,7 +88,7 @@ impl CleanOutput {
             .iter()
             .map(|o| {
                 let (status, message) = match &o.outcome {
-                    Outcome::Done => ("done", None),
+                    Outcome::Done(_) => ("done", None),
                     Outcome::Skipped(m) => ("skipped", Some(m.clone())),
                     Outcome::Failed(m) => ("failed", Some(m.clone())),
                 };

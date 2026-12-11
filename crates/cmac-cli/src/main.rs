@@ -33,6 +33,7 @@ fn main() -> Result<()> {
         Command::Agents(args) => run_agents(args)?,
         Command::Installer(args) => run_installer(args)?,
         Command::History(args) => run_history(args)?,
+        Command::Undo(args) => run_undo(args)?,
         Command::Skill { action } => run_skill(action)?,
         Command::Completion { shell } => run_completion(shell)?,
     }

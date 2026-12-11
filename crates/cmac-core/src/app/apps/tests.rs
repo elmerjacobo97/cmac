@@ -260,7 +260,7 @@ fn apply_moves_bundle_and_leftovers() {
     let up = plan_uninstall(&fs, &ins, home(), "notion", None, &NoProgress).unwrap();
     let t = FakeTrasher::default();
     let r = uninstall(&fs, &ins, &t, &up);
-    assert_eq!(r.count(|o| *o == Outcome::Done), 4);
+    assert_eq!(r.count(|o| o.is_done()), 4);
     assert_eq!(t.trashed()[0], PathBuf::from("/Applications/Notion.app"));
 }
 

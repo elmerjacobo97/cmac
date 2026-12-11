@@ -1,36 +1,51 @@
+use cmac_core::domain::{FileId, Trashed};
 use cmac_core::ports::Trasher;
+use objc2::rc::Retained;
+use objc2_foundation::{NSFileManager, NSString, NSURL};
 use std::fs;
 use std::io;
-use std::path::Path;
-use trash::macos::{DeleteMethod, TrashContextExtMacos};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
-/// The only code in cmac that removes anything from disk.
-pub struct MacTrasher {
-    ctx: trash::TrashContext,
+pub(crate) fn file_url(path: &Path) -> io::Result<Retained<NSURL>> {
+    let text = path.to_str().ok_or_else(|| io::Error::other("the path is not valid UTF-8"))?;
+    Ok(NSURL::fileURLWithPath(&NSString::from_str(text)))
 }
 
-impl MacTrasher {
-    pub fn new() -> Self {
-        let mut ctx = trash::TrashContext::default();
-        // NSFileManager: fast and needs no Automation permission (the default, Finder via
-        // AppleScript, prompts for permission, plays a sound and is slow per call).
-        // Trade-off: Finder's "Put Back" may be unavailable; items can still be dragged out.
-        ctx.set_delete_method(DeleteMethod::NsFileManager);
-        Self { ctx }
+/// `path` with the folders above it resolved, but never the item itself: trashing a
+/// symlink moves the link, not its target.
+fn resolve_parent(path: &Path) -> io::Result<PathBuf> {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => Ok(fs::canonicalize(parent)?.join(name)),
+        _ => Err(io::Error::other("cannot move this path to the Trash")),
     }
 }
 
-impl Default for MacTrasher {
-    fn default() -> Self {
-        Self::new()
+/// The only code in cmac that removes anything from disk.
+///
+/// Uses `NSFileManager`: fast, needs no Automation permission and says where the item
+/// landed. Trade-off: Finder's "Put Back" may be unavailable; `cmac undo` covers that.
+#[derive(Default)]
+pub struct MacTrasher;
+
+impl MacTrasher {
+    pub fn new() -> Self {
+        MacTrasher
     }
 }
 
 impl Trasher for MacTrasher {
-    fn trash(&self, path: &Path) -> io::Result<()> {
-        // Fail early and clearly on a missing path instead of surfacing an opaque OS error.
-        fs::symlink_metadata(path)?;
-        self.ctx.delete(path).map_err(io::Error::other)
+    fn trash(&self, path: &Path) -> io::Result<Option<Trashed>> {
+        // Also fails early and clearly on a missing path. Read before the move: the
+        // file keeps its inode, and the Trash may not be readable afterwards.
+        let meta = fs::symlink_metadata(path)?;
+        let url = file_url(&resolve_parent(path)?)?;
+        let mut landed = None;
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, Some(&mut landed))
+            .map_err(|e| io::Error::other(e.localizedDescription().to_string()))?;
+        let id = Some(FileId { dev: meta.dev(), ino: meta.ino() });
+        Ok(landed.and_then(|u| u.path()).map(|p| Trashed { path: p.to_string().into(), id }))
     }
 
     fn remove_permanently(&self, path: &Path) -> io::Result<()> {

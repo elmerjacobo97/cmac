@@ -28,10 +28,10 @@ pub(crate) fn check_live(fs: &dyn FileSystem, item: &PlanItem) -> Result<(), Str
 pub(crate) fn dispose(trasher: &dyn Trasher, item: &PlanItem, disposal: Disposal) -> Outcome {
     let r = match disposal {
         Disposal::Trash => trasher.trash(&item.path),
-        Disposal::Permanent => trasher.remove_permanently(&item.path),
+        Disposal::Permanent => trasher.remove_permanently(&item.path).map(|()| None),
     };
     match r {
-        Ok(()) => Outcome::Done,
+        Ok(trashed) => Outcome::Done(trashed),
         Err(e) if e.kind() == ErrorKind::PermissionDenied => {
             Outcome::Failed(format!("{e} (owned by another user or protected; remove it with Finder)"))
         }

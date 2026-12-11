@@ -78,7 +78,7 @@ pub fn apply_prune(maintenance: &dyn Maintenance, home: &Path, ignore: &IgnoreLi
                         Outcome::Skipped("its folder changed since the plan".into())
                     }
                     Ok(Preview::Pending { .. }) => match maintenance.run(task.command) {
-                        Ok(()) => Outcome::Done,
+                        Ok(()) => Outcome::Done(None),
                         Err(e) => Outcome::Failed(e.to_string()),
                     },
                     Ok(Preview::Missing | Preview::Nothing) => Outcome::Skipped("nothing left to prune".into()),
@@ -142,7 +142,7 @@ mod tests {
         // Added after the plan was made.
         let unfiltered = plan_prune(&m, home, &IgnoreList::default());
         let report = apply_prune(&m, home, &ignore, &unfiltered);
-        assert_eq!(report.count(|o| *o == Outcome::Done), 1);
+        assert_eq!(report.count(|o| o.is_done()), 1);
         assert_eq!(m.ran(), ["brew cleanup"]);
     }
 }

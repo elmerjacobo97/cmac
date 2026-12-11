@@ -9,10 +9,12 @@ mod size;
 mod stats;
 mod status;
 mod tools;
+mod undo;
 
 pub use apps::{App, AppsReport, UninstallPlan};
 pub use files::{Agent, AgentScope, AgentStatus, AgentsReport, DupeGroup, DupesPlan};
-pub use clean::{CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, Outcome, PlanItem, Skipped};
+pub use clean::{CleanPlan, CleanPolicy, CleanReport, Disposal, ItemOutcome, Outcome, PlanItem, Skipped, FileId, Trashed};
+pub use undo::{UndoItem, UndoOutcome, UndoPlan};
 pub use scan::{LargeFile, Node, NodeKind, ScanIssue, ScanReport};
 pub use size::Size;
 pub use tools::{Tool, ToolsReport, Via};

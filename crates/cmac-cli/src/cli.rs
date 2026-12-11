@@ -29,6 +29,8 @@ pub enum Command {
     Uninstall(UninstallArgs),
     /// Show what cmac has removed (read-only)
     History(HistoryArgs),
+    /// Put back what cmac moved to the Trash (dry run unless --apply)
+    Undo(UndoArgs),
     /// Find leftover installers (.dmg, .pkg, .iso, .xip) in Downloads and Desktop (--apply needs --ids)
     Installer(InstallerArgs),
     /// Find identical files in folders you choose; one copy is always kept (dry run unless --apply)
@@ -85,6 +87,28 @@ pub struct HistoryArgs {
     #[arg(long)]
     pub json: bool,
     /// List every item of each run instead of the first 5
+    #[arg(short, long)]
+    pub verbose: bool,
+}
+
+#[derive(Args)]
+pub struct UndoArgs {
+    /// How many of the latest cleanups to put back
+    #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    pub runs: u32,
+    /// Only these items, by id from a previous dry run, whichever cleanup they came from
+    #[arg(long, value_name = "ID", value_delimiter = ',', conflicts_with = "runs")]
+    pub ids: Vec<String>,
+    /// Actually put the items back. Without it, nothing is touched (dry run)
+    #[arg(long)]
+    pub apply: bool,
+    /// Do not ask for confirmation (required when not running in a terminal)
+    #[arg(short, long)]
+    pub yes: bool,
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
+    /// List every item instead of the top 15
     #[arg(short, long)]
     pub verbose: bool,
 }

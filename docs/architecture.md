@@ -79,6 +79,11 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - `FileHistory` appends JSON lines to `~/Library/Application Support/cmac/history.jsonl` (not `~/Library/Logs`, which `clean` empties). Bad lines are counted, not fatal.
 - The CLI records in `run_flow`; a new frontend must call `record_history` after its apply. A failed write is a warning. A run killed mid-apply is not recorded.
 
+## Undo
+- `Trasher::trash` returns `Trashed { path, id }` (from `NSFileManager`'s resulting URL, and the inode read before the move), carried by `Outcome::Done` into the history record. This replaced the `trash` crate, which drops the resulting URL.
+- `app::plan_undo` takes the newest runs that still have that same file in the Trash; `apply_undo` re-checks and calls the `Restorer` port, whose adapter uses `moveItemAtURL` (fails if the target exists, unlike `rename`).
+- Records without a Trash location (older versions) are never guessed by name. Undo is not itself recorded: whether an item can be restored is read from the disk.
+
 ## Ignore list
 - `app/ignore.rs`: `IgnoreList::parse` (fail closed), `filter` / `filter_uninstall` (plan items move to `skipped`; a protected app bundle keeps all its data) and `Guarded`, a `Trasher` wrapper that refuses protected paths.
 - Matching is by path components, case-insensitive, in both directions (inside a listed path, or containing it).

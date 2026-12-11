@@ -8,6 +8,7 @@ Rules for an agent that drives cmac on someone's Mac:
 - Pass `--json`. Never use `-i`: it is a full-screen picker for people.
 - Never use `--permanent` unless the user asks for permanent deletion.
 - Remove only through cmac, never with `rm` or `mv`.
+- To bring back what cmac trashed, use `cmac undo` (a dry run until `--apply`), after the user approves.
 
 Install: `brew install elmerjacobo97/tap/cmac`, or `curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash`. Start with `cmac stats --json`.
 

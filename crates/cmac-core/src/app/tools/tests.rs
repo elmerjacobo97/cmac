@@ -126,7 +126,7 @@ fn program_goes_through_its_manager_and_data_only_when_picked() {
     select_items(&mut plan, &all).unwrap();
     let (r, t) = (FakePackageRemover::default(), FakeTrasher::default());
     let out = apply(&fs, &FakeAppInspector::default(), &r, &t, "", &tools, &plan);
-    assert_eq!(out, [Outcome::Done, Outcome::Done]);
+    assert_eq!(out, [Outcome::Done(None), Outcome::Done(None)]);
     assert_eq!(r.removed(), ["brew qwen-code"]);
     assert_eq!(t.trashed(), [std::path::PathBuf::from("/Users/me/.qwen")]);
 }

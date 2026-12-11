@@ -51,6 +51,10 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 
 `runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.
 
+## `undo --json`
+
+`dry_run`, `total_bytes`, `items[]` with `id`, `path` (where it goes back), `trash_path`, `category`, `bytes`, `removed_by` (the command) and `removed_at_unix`; `skipped[]` with `what` and `reason`; and after `--apply`, `results[]` with `id`, `path`, `status` (`done`, `skipped`, `failed`) and `message`. Without `--ids` it covers the newest `--runs` cleanups (default 1) that still have something in the Trash.
+
 ## `tools --json`
 
 | Field | Meaning |

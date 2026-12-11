@@ -217,7 +217,7 @@ pub fn apply_uninstall(
             Ok(()) => dispose(trasher, item, disposal),
             Err(why) => Outcome::Skipped(why),
         };
-        if outcome != Outcome::Done {
+        if !outcome.is_done() {
             stop = Some("the app itself was not removed, so its data was kept".into());
         }
         outcomes.push(ItemOutcome { item: item.clone(), outcome });

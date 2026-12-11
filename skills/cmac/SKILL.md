@@ -42,6 +42,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | What would removing a tool take? | `cmac tools <name> --json` (if installed twice, add `--via`, or give `paths[0]` instead of the name) |
 | Old installers (.dmg, .pkg)? | `cmac installer --json` |
 | What did cmac remove before? | `cmac history --json` |
+| What can be put back from the Trash? | `cmac undo --json` (`--runs 3` for older cleanups) |
 
 Start with `cmac stats --json` for a general "free up space" request. `scan`/`dupes`/`large` can take a while on big folders.
 
@@ -90,6 +91,10 @@ cmac tools qwen-code --ids c-…,c-… --apply --yes --json          # only thes
 ### 4. Report
 
 From the apply output: `done_bytes` and the count of `results` with `status: "done"`; list `skipped`/`failed` results with their `message`. Remind the user to empty the Trash to actually reclaim the space, and that removed launch agents stay loaded until logout.
+
+### Undoing
+
+If the user wants something back: `cmac undo --json` shows what the last cleanup left in the Trash. After they approve, `cmac undo --ids c-… --apply --yes --json`. Items that are `skipped` (already something there, Trash emptied) stay as they are; do not move files yourself. It does not undo `--permanent`, `prune` or a package manager's uninstall.
 
 ## Judgment guide
 
