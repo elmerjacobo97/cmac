@@ -1,6 +1,8 @@
 # Releasing
 
-1. Bump `version` in the root `Cargo.toml` (workspace package), run `cargo build` so `Cargo.lock` updates, commit.
+1. Bump `version` in the root `Cargo.toml` (workspace package). The `cmac-*` dependencies in `crates/*/Cargo.toml`
+   carry a version too: set it to the new one (required when the minor or major number changes, or the build fails).
+   Then run `cargo build` so `Cargo.lock` updates and `cargo test --workspace --locked`; commit only if both pass.
 2. Tag and push:
    ```sh
    git tag v0.2.0 && git push origin main v0.2.0
