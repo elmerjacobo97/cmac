@@ -62,3 +62,9 @@ A new frontend is a new `crates/cmac-<x>` that depends on core, infra and api an
 - Code, comments, docs and CLI output are in English.
 - Commit only when asked. Release tags, and pushes to this repo or the tap, are public.
 - Never put the maintainer's personal email in tracked files.
+
+## Git
+
+Git workflow: direct
+Git host: github
+Base branch: main
