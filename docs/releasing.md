@@ -10,12 +10,20 @@
    `.github/workflows/release.yml` checks that the tag matches the version, runs the tests, builds
    `aarch64-apple-darwin` and `x86_64-apple-darwin`, and publishes `cmac-<target>.tar.gz` plus `SHA256SUMS`
    to a GitHub release. Asset names carry no version, so `install.sh` can use `releases/latest/download/`.
-3. Update the Homebrew tap:
-   ```sh
-   scripts/update-formula.sh 0.2.0 ../homebrew-tap/Formula/cmac.rb
-   cd ../homebrew-tap && git commit -am "cmac 0.2.0" && git push
-   ```
-   (clone `elmerjacobo97/homebrew-tap` next to this repo first). The formula installs the prebuilt binary.
+3. The release workflow updates Homebrew after publishing the release. It renders
+   `homebrew-tap/Formula/cmac.rb` from the release `SHA256SUMS`, then commits and pushes it
+   to `elmerjacobo97/homebrew-tap` if it changed. The formula installs the prebuilt binary.
 
-Check: `brew upgrade cmac` and `curl -fsSL https://raw.githubusercontent.com/elmerjacobo97/cmac/main/install.sh | bash`
-both end with `cmac --version` printing the new version.
+   One-time GitHub setup: create a fine-grained personal access token for only the
+   `homebrew-tap` repository, grant **Contents: Read and write**, then save it in this
+   repository as **Settings → Secrets and variables → Actions → `HOMEBREW_TAP_TOKEN`**.
+   The release job uses that token only to check out and push the tap. If the secret is
+   missing, the release still succeeds and the Homebrew sync step emits a warning and
+   skips the formula update. Rotating the token requires updating this repository secret.
+
+4. After the release completes, run `brew update && brew upgrade cmac`, then verify with
+   `cmac --version`. The curl installer follows GitHub's latest release directly; verify
+   that installation with the same command.
+
+For a release smoke check, install through each method and confirm `cmac --version` prints
+the published version.
