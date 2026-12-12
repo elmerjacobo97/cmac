@@ -5,7 +5,10 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Disk {
     pub total: u64,
+    /// Available blocks reported by `df`, without estimating space macOS may purge.
     pub free: u64,
+    /// Capacity Foundation reports for important writes, including purgeable space.
+    pub available: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

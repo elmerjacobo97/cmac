@@ -1,3 +1,4 @@
+use objc2_foundation::{NSArray, NSNumber, NSString, NSURL};
 use std::path::Path;
 use std::process::Command;
 
@@ -19,6 +20,17 @@ pub fn volumes_of<P: AsRef<Path>>(paths: &[P]) -> Vec<Volume> {
         return Vec::new();
     };
     parse_df(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Capacity macOS can make available for important writes, including purgeable data.
+pub fn available_capacity(path: &Path) -> Option<u64> {
+    let path = NSString::from_str(path.to_str()?);
+    let url = NSURL::fileURLWithPath(&path);
+    let key = NSString::from_str("NSURLVolumeAvailableCapacityForImportantUsageKey");
+    let keys = NSArray::from_slice(&[&*key]);
+    let values = url.resourceValuesForKeys_error(&keys).ok()?;
+    let number = values.objectForKey(&key)?;
+    u64::try_from(number.downcast::<NSNumber>().ok()?.longLongValue()).ok()
 }
 
 /// `df -kP` columns: filesystem, blocks, used, available, capacity%, mount.
@@ -56,5 +68,6 @@ mod tests {
     fn measures_a_real_folder() {
         let dir = tempfile::tempdir().unwrap();
         assert!(volumes_of(&[dir.path()])[0].free_bytes > 0);
+        assert!(available_capacity(dir.path()).is_some_and(|bytes| bytes > 0));
     }
 }

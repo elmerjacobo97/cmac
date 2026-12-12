@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
@@ -15,6 +16,7 @@ pub struct Node {
     pub path: PathBuf,
     pub kind: NodeKind,
     pub size: u64,
+    pub modified: Option<SystemTime>,
     pub children: Vec<Node>,
 }
 

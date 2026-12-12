@@ -16,7 +16,7 @@ pub struct CleanOutput {
     pub total_bytes: u64,
     /// Only present after `--apply`.
     pub results: Vec<CleanResultDto>,
-    /// Bytes actually moved/removed (0 for a dry run).
+    /// Bytes moved/removed; an upper-bound estimate for completed APFS clones.
     pub done_bytes: u64,
     /// `tools` only: the commands package managers will run (or ran).
     #[serde(skip_serializing_if = "Vec::is_empty")]

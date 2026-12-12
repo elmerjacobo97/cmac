@@ -24,6 +24,8 @@ pub struct StatusOutput {
 pub struct DiskDto {
     pub total_bytes: u64,
     pub free_bytes: u64,
+    pub available_bytes: Option<u64>,
+    pub purgeable_bytes: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,7 +59,12 @@ impl StatusOutput {
         StatusOutput {
             schema_version: SCHEMA_VERSION,
             command: "status",
-            disk: r.disk.map(|d| DiskDto { total_bytes: d.total, free_bytes: d.free }),
+            disk: r.disk.map(|d| DiskDto {
+                total_bytes: d.total,
+                free_bytes: d.free,
+                available_bytes: d.available,
+                purgeable_bytes: d.available.map(|available| available.saturating_sub(d.free)),
+            }),
             memory: r.memory.map(|m| MemoryDto {
                 total_bytes: m.total,
                 free_percent: m.free_percent,
@@ -74,5 +81,54 @@ impl StatusOutput {
             safe_bytes: r.safe_bytes,
             trash_bytes: r.trash_bytes,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cmac_core::domain::Disk;
+
+    fn report_with(disk: Option<Disk>) -> StatusReport {
+        StatusReport {
+            disk,
+            memory: None,
+            load: None,
+            processes: Vec::new(),
+            uptime: None,
+            battery: None,
+            safe_bytes: 0,
+            trash_bytes: None,
+        }
+    }
+
+    #[test]
+    fn maps_available_and_purgeable_disk_space() {
+        let out = StatusOutput::new(&report_with(Some(Disk {
+            total: 1_000,
+            free: 400,
+            available: Some(650),
+        })));
+        let disk = out.disk.unwrap();
+        assert_eq!(disk.available_bytes, Some(650));
+        assert_eq!(disk.purgeable_bytes, Some(250));
+
+        let clamped = StatusOutput::new(&report_with(Some(Disk {
+            total: 1_000,
+            free: 400,
+            available: Some(300),
+        })));
+        let disk = clamped.disk.unwrap();
+        assert_eq!(disk.available_bytes, Some(300));
+        assert_eq!(disk.purgeable_bytes, Some(0));
+
+        let none = StatusOutput::new(&report_with(Some(Disk {
+            total: 1_000,
+            free: 400,
+            available: None,
+        })));
+        let disk = none.disk.unwrap();
+        assert_eq!(disk.available_bytes, None);
+        assert_eq!(disk.purgeable_bytes, None);
     }
 }

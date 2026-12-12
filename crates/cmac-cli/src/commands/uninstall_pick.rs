@@ -35,6 +35,7 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
             .zip(uninstall_blocks(&MacAppInspector, &apps))
             .map(|(a, block)| picker::Row {
                 label: a.name.clone(),
+                path: Some(a.path.clone()),
                 size: a.size + a.leftover_size,
                 date: a.last_active,
                 note: render::ago(a.last_active, now),
@@ -50,7 +51,10 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
                 selected: false,
             })
             .collect();
-        app_list = Some(picker::Picker::new("Select apps to remove", rows));
+        app_list = Some(
+            picker::Picker::new("Select apps to remove", rows)
+                .with_actions(Box::new(picker::MacActions::new(home.clone()))),
+        );
     }
 
     let (ups, plan) = loop {
@@ -67,6 +71,7 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
             },
         };
 
+        let mut ignore = ignore_list(&home)?;
         let mut ups: Vec<UninstallPlan> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for query in &queries {
@@ -92,6 +97,7 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
             .iter()
             .map(|(n, i)| picker::Row {
                 label: render::display_name(&i.path),
+                path: Some(i.path.clone()),
                 size: i.size,
                 date: None,
                 note: i.category.risk.as_str().to_string(),
@@ -101,12 +107,17 @@ pub(super) fn pick_uninstall(args: UninstallArgs) -> Result<()> {
                 selected: i.category.risk == Risk::Safe,
             })
             .collect();
-        let mut files = picker::Picker::new("Select files to remove", rows).paths().with_back(app_list.is_some());
+        let mut files = picker::Picker::new("Select files to remove", rows)
+            .paths()
+            .with_back(app_list.is_some())
+            .with_actions(Box::new(picker::MacActions::new(home.clone())));
         match files.run()? {
             picker::Exit::Accept(chosen) => {
+                ignore = ignore_list(&home)?;
                 let ids: std::collections::HashSet<String> = chosen.iter().map(|&i| items[i].1.id.clone()).collect();
                 for up in &mut ups {
                     up.plan.items.retain(|i| ids.contains(&i.id));
+                    ignore.filter_uninstall(up);
                 }
                 ups.retain(|u| !u.plan.items.is_empty());
                 let plan = CleanPlan {

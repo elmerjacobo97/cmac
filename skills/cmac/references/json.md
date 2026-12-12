@@ -18,12 +18,12 @@ Every command prints one JSON object with `schema_version` (currently `1`) and `
 
 | Field | Meaning |
 |---|---|
-| `mode` | `dry-run`, `trash` or `permanent` |
-| `items[] {id, category, risk, path, bytes}` | What the plan would remove (or tried to remove when applied) |
+| `mode` | `dry-run`, `trash`, `permanent`, `clone-dry-run` or `clone` (`dupes --clone`) |
+| `items[] {id, category, risk, path, bytes}` | What the plan would remove or replace (or tried to change when applied) |
 | `skipped[] {what, reason}` | Things left out of the plan, with the reason (refused categories, unreadable folders, system files) |
 | `total_bytes` | Sum of `items[].bytes` |
 | `results[] {id, path, bytes, status, message}` | Only after `--apply`: `status` is `done`, `skipped` (re-validation refused it; `message` says why) or `failed` (the OS refused) |
-| `done_bytes` | Bytes moved to the Trash or deleted; `0` for a dry run |
+| `done_bytes` | Bytes moved to the Trash or deleted; for APFS clones this is an upper-bound estimate because the result shares blocks with the keeper |
 
 Extra fields:
 
@@ -35,7 +35,7 @@ Extra fields:
 
 `risk` is `safe` (regenerates by itself) or `review` (may hold something the user cares about). Category ids:
 
-- clean: `user-caches`, `user-logs`, `xcode-derived-data`, `xcode-device-support`, `homebrew-cache`, `npm-cache`, `pnpm-store`, `bun-cache`, `cargo-cache`, `gradle-cache`, `dot-cache`, `trash`, `downloads`; projects: `project-node-modules`, `project-rust-target`, `project-next-build`, `project-gradle`, `project-python-venv`. Never cleaned (listed in `skipped` with a hint): `xcode-archives`, `simulators`, `ios-backups`, `docker-data`.
+- clean: `user-caches`, `user-logs`, `xcode-derived-data`, `xcode-device-support`, `homebrew-cache`, `npm-cache`, `pnpm-store`, `bun-cache`, `cargo-cache`, `gradle-cache`, `editor-caches`, `simulator-caches`, `uv-cache`, `python-caches`, `swiftpm-cache`, `cocoapods-cache`, `playwright-cache`, `jetbrains-cache`, `diagnostic-reports`, `yarn-cache`, `nuget-cache`, `dart-cache`, `maven-repository`, `huggingface-models`, `local-ai-models`, `android-emulators`, `go-modules`, `conda-packages`, `dot-cache`, `trash`, `downloads`; projects: `project-node-modules`, `project-rust-target`, `project-next-build`, `project-gradle`, `project-python-venv`, `project-mypy-cache`. Never cleaned (listed in `skipped` with a hint): `xcode-archives`, `simulators`, `ios-backups`, `docker-data`.
 - uninstall: `app-bundle`, `app-support`, `app-caches`, `app-preferences`, `app-preferences-byhost`, `app-containers`, `app-group-containers`, `app-logs`, `app-saved-state`, `app-http-storage`, `app-webkit`, `app-cookies`, `app-launch-agents`, `app-scripts`, `app-name-match` (review).
 - `orphan`, `duplicate`, `large-file` (review); `broken-agent` (safe).
 
@@ -72,7 +72,7 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 
 ## `prune --json`
 
-The shape of the other removing commands with `command: "prune"`. Item ids are the task names (`docker-build-cache`, `docker-dangling-images`, `docker-unused-images`, `pnpm-store`, `simulators`, `homebrew`); only tasks with something to do are listed. `commands[]` is what each item runs, in the order of `items`. `bytes` is the program's own estimate (0 when it cannot say) and estimates overlap, so do not add them up. `path` is where it removes from. Nothing goes to the Trash. Without `--ids`, `--apply` runs the `safe` tasks only.
+The shape of the other removing commands with `command: "prune"`. Item ids are the task names (`docker-build-cache`, `docker-dangling-images`, `docker-unused-images`, `pnpm-store`, `go-modules`, `conda-packages`, `uv-cache`, `npm-cache`, `simulators`, `homebrew`, `brew-autoremove`, `time-machine-snapshots`); only tasks with something to do are listed. `commands[]` is what each item runs, in the order of `items`. `bytes` is the program's own estimate (0 when it cannot say) and estimates overlap, so do not add them up. `path` is where it removes from. Nothing goes to the Trash. Without `--ids`, `--apply` runs the `safe` tasks only.
 
 ## `status --json`
 
@@ -80,7 +80,8 @@ Read-only. Any field is null when it could not be read.
 
 | Field | Meaning |
 |---|---|
-| `disk.total_bytes`, `free_bytes` | The volume holding the home folder |
+| `disk.total_bytes`, `free_bytes` | Total space and real free blocks reported by `df` for the volume holding the home folder |
+| `disk.available_bytes`, `purgeable_bytes` | macOS capacity for important usage (may include purgeable space); `purgeable_bytes` estimates the amount above `df` free space |
 | `memory.total_bytes`, `free_percent`, `swap_used_bytes` | As reported by macOS |
 | `cpu.load_averages`, `cores` | 1, 5 and 15 minute load |
 | `processes[]` | The busiest by CPU: `name`, `cpu_percent`, `memory_bytes` |
@@ -88,3 +89,13 @@ Read-only. Any field is null when it could not be read.
 | `battery.percent`, `state` | null on a Mac without a battery |
 | `safe_bytes` | Size of the `safe` categories; `clean` skips what is in use, so it may free less |
 | `trash_bytes` | null without permission to read the Trash |
+
+## `doctor --json`
+
+Read-only. `ok` (bool), `full_disk_access` (`granted` | `denied` | `unknown`), `terminal` (string or null), `checks[] {id, group, label, status (ok|warn|fail), detail, hint}`. `group` is `permissions`, `config` or `tools`.
+
+## `ignore --json`
+
+- `ignore list --json`: `action: "list"`, `file`, `entries[] {line, raw, path}`.
+- `ignore add <path> --json` / `ignore remove <path> --json`: `action: "add" | "remove"`, `file`, `path`, `entry`, `changed` (bool), `removed` (count).
+- `ignore check <path> --json`: `action: "check"`, `file`, `path`, `protected` (bool), `matched_entry {line, raw, path}` or null, `match_kind` (`exact` | `inside_protected` | `contains_protected` or null).

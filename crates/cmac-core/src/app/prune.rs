@@ -23,9 +23,10 @@ pub fn plan_prune(maintenance: &dyn Maintenance, home: &Path, ignore: &IgnoreLis
         match preview {
             Ok(Preview::Missing | Preview::Nothing) => {}
             Err(e) => plan.skipped.push(Skipped { what: what(), reason: e.to_string() }),
-            Ok(Preview::Pending { bytes, location }) => {
-                let path = location.unwrap_or_else(|| home.join(task.touches[0]));
-                if protected(ignore, home, task, &path) {
+            Ok(Preview::Pending { bytes, locations }) => {
+                let path = locations.first().cloned().or_else(|| task.touches.first().map(|t| home.join(t)))
+                    .unwrap_or_else(|| PathBuf::from("/"));
+                if protected(ignore, home, task, &locations) {
                     plan.skipped.push(Skipped { what: what(), reason: IGNORED_REASON.into() });
                     continue;
                 }
@@ -42,9 +43,8 @@ pub fn plan_prune(maintenance: &dyn Maintenance, home: &Path, ignore: &IgnoreLis
     plan
 }
 
-fn protected(ignore: &IgnoreList, home: &Path, task: &Task, path: &Path) -> bool {
-    let fixed = task.touches.iter().map(|t| home.join(t));
-    fixed.chain([PathBuf::from(path)]).any(|p| ignore.protects(&p))
+fn protected(ignore: &IgnoreList, home: &Path, task: &Task, locations: &[PathBuf]) -> bool {
+    task.touches.iter().map(|t| home.join(t)).chain(locations.iter().cloned()).any(|p| ignore.protects(&p))
 }
 
 /// Without ids only the `safe` tasks stay.
@@ -70,11 +70,12 @@ pub fn apply_prune(maintenance: &dyn Maintenance, home: &Path, ignore: &IgnoreLi
         .map(|item| {
             let outcome = match task_for(&item.id) {
                 None => Outcome::Skipped("unknown task".into()),
-                Some(task) if protected(ignore, home, task, &item.path) => Outcome::Skipped(IGNORED_REASON.into()),
                 Some(task) => match maintenance.preview(&item.id) {
                     Err(e) => Outcome::Skipped(e.to_string()),
-                    // It pruned something else than what was shown.
-                    Ok(Preview::Pending { location: Some(now), .. }) if now != item.path => {
+                    Ok(Preview::Pending { locations, .. }) if protected(ignore, home, task, &locations) => {
+                        Outcome::Skipped(IGNORED_REASON.into())
+                    }
+                    Ok(Preview::Pending { locations, .. }) if locations.first().is_some_and(|now| now != &item.path) => {
                         Outcome::Skipped("its folder changed since the plan".into())
                     }
                     Ok(Preview::Pending { .. }) => match maintenance.run(task.command) {
@@ -144,5 +145,85 @@ mod tests {
         let report = apply_prune(&m, home, &ignore, &unfiltered);
         assert_eq!(report.count(|o| o.is_done()), 1);
         assert_eq!(m.ran(), ["brew cleanup"]);
+    }
+
+    #[test]
+    fn multi_location_ignore_protects_plan_and_apply() {
+        let mut m = FakeMaintenance::default();
+        m.pending_at(
+            "conda-packages",
+            500,
+            vec![PathBuf::from("/Users/me/conda-main"), PathBuf::from("/opt/shared/conda-pkgs")],
+        );
+        let home = Path::new(HOME);
+        let ignore = IgnoreList::parse("/opt/shared/conda-pkgs", home).unwrap();
+
+        let filtered = plan_prune(&m, home, &ignore);
+        assert!(filtered.items.is_empty());
+        assert_eq!(filtered.skipped.len(), 1);
+        assert_eq!(filtered.skipped[0].what, "conda-packages");
+        assert_eq!(filtered.skipped[0].reason, IGNORED_REASON);
+
+        let unfiltered = plan_prune(&m, home, &IgnoreList::default());
+        assert_eq!(ids(&unfiltered), ["conda-packages"]);
+        let report = apply_prune(&m, home, &ignore, &unfiltered);
+        assert_eq!(report.outcomes[0].outcome, Outcome::Skipped(IGNORED_REASON.into()));
+        assert!(m.ran().is_empty());
+    }
+
+    #[test]
+    fn apply_skips_when_preview_folder_changes() {
+        let mut planned = FakeMaintenance::default();
+        planned.pending_at("conda-packages", 500, vec![PathBuf::from("/Users/me/conda-a")]);
+        let home = Path::new(HOME);
+        let plan = plan_prune(&planned, home, &IgnoreList::default());
+
+        let mut moved = FakeMaintenance::default();
+        moved.pending_at("conda-packages", 500, vec![PathBuf::from("/Users/me/conda-b")]);
+        let report = apply_prune(&moved, home, &IgnoreList::default(), &plan);
+        assert_eq!(report.outcomes[0].outcome, Outcome::Skipped("its folder changed since the plan".into()));
+        assert!(moved.ran().is_empty());
+    }
+
+    #[test]
+    fn new_tasks_respect_safe_vs_review_risk() {
+        let mut m = FakeMaintenance::default();
+        for id in [
+            "uv-cache",
+            "npm-cache",
+            "brew-autoremove",
+            "go-modules",
+            "conda-packages",
+            "time-machine-snapshots",
+        ] {
+            m.pending(id, 0);
+        }
+        let home = Path::new(HOME);
+        let full = plan_prune(&m, home, &IgnoreList::default());
+
+        let mut default_plan = full.clone();
+        select_tasks(&mut default_plan, &[]).unwrap();
+        assert_eq!(ids(&default_plan), ["uv-cache", "npm-cache", "brew-autoremove"]);
+
+        let mut review_plan = full;
+        select_tasks(
+            &mut review_plan,
+            &[
+                "go-modules".into(),
+                "conda-packages".into(),
+                "time-machine-snapshots".into(),
+            ],
+        )
+        .unwrap();
+        let report = apply_prune(&m, home, &IgnoreList::default(), &review_plan);
+        assert_eq!(report.count(|o| o.is_done()), 3);
+        assert_eq!(
+            m.ran(),
+            [
+                "go clean -modcache",
+                "conda clean --all --yes",
+                "tmutil thinlocalsnapshots / 100000000000 1",
+            ]
+        );
     }
 }

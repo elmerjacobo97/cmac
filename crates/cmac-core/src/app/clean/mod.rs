@@ -25,6 +25,8 @@ use crate::domain::Disposal;
 pub struct Selection {
     /// Explicit categories. Empty means "every safe category".
     pub categories: Vec<String>,
+    /// Categories skipped during implicit selection (ignored when `categories` names them).
+    pub exclude_categories: Vec<String>,
     /// With no explicit categories, plan the `review` ones too. For frontends where the
     /// user then picks items one by one.
     pub every_risk: bool,
@@ -32,7 +34,7 @@ pub struct Selection {
     pub ids: Option<Vec<String>>,
     /// Folders to search for project artifacts.
     pub projects: Vec<PathBuf>,
-    /// Overrides the age threshold of age-based categories (Downloads).
+    /// Only items unmodified for this many days (applies to every category; overrides Downloads' default).
     pub older_than_days: Option<u64>,
     pub disposal: Disposal,
     pub now: SystemTime,

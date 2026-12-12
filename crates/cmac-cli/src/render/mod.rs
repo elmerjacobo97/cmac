@@ -8,12 +8,14 @@ mod plan;
 mod prune;
 mod apps;
 mod agents;
+mod doctor;
 mod history;
 mod tools;
 mod undo;
 
 pub use agents::*;
 pub use apps::*;
+pub use doctor::*;
 pub use history::*;
 use history::since;
 pub use plan::*;
@@ -93,7 +95,7 @@ pub fn print_issues(issues: &[ScanIssue]) {
         }
         t.add_row(vec![
             "Sizes may be underreported. Grant your terminal access in System Settings > \
-             Privacy & Security > Full Disk Access, then restart it."
+             Privacy & Security > Full Disk Access, then restart it. Run `cmac doctor` for a full permissions check."
                 .to_string(),
         ]);
         println!("\n{t}");

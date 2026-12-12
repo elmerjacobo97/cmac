@@ -207,6 +207,40 @@ pub fn dupes(dp: &DupesPlan, verbose: bool) {
     println!(" APFS copies made with Finder may share space, so the real gain can be smaller.");
 }
 
+pub fn dupe_clone_report(dp: &DupesPlan, report: &cmac_core::domain::CleanReport) {
+    let keep_for: std::collections::HashMap<&Path, &Path> = dp
+        .groups
+        .iter()
+        .flat_map(|g| {
+            g.copies
+                .iter()
+                .map(move |c| (c.as_path(), g.keep.as_path()))
+        })
+        .collect();
+    println!();
+    for item in &report.outcomes {
+        match &item.outcome {
+            Outcome::Done(_) => println!(
+                " ✔ clone  {}  ← {}",
+                display_name(&item.item.path),
+                display_name(
+                    keep_for
+                        .get(item.item.path.as_path())
+                        .copied()
+                        .unwrap_or(Path::new("?"))
+                ),
+            ),
+            Outcome::Skipped(why) | Outcome::Failed(why) => {
+                println!(" ⚠ {}: {why}", display_name(&item.item.path));
+            }
+        }
+    }
+    let done = report.count(Outcome::is_done);
+    println!(
+        "\n Created {done} APFS clone(s); both file paths remain. Any metadata now matches the kept file."
+    );
+}
+
 /// "Free space on /: 12.6 GB (+1.2 GB)". Moving to the Trash frees nothing, so no gain is shown then.
 pub fn free_space(volumes: &[VolumeDto], disposal: Disposal) {
     for v in volumes {

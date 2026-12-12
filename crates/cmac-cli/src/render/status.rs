@@ -9,7 +9,11 @@ pub fn status_report(r: &StatusReport) {
     let unknown = || "unknown".to_string();
     let disk = r.disk.map(|d| {
         let used = if d.total == 0 { 0.0 } else { 1.0 - d.free as f64 / d.total as f64 };
-        format!("{} free of {}  {} {:.0}% used", Size(d.free), Size(d.total), bar(used), used * 100.0)
+        let mut text = format!("{} free (df) of {}  {} {:.0}% used", Size(d.free), Size(d.total), bar(used), used * 100.0);
+        if let Some(available) = d.available {
+            text += &format!(" · {} available incl. purgeable ({} estimate)", Size(available), Size(available.saturating_sub(d.free)));
+        }
+        text
     });
     let memory = r.memory.map(|m| {
         let mut text = gib(m.total);
@@ -36,7 +40,7 @@ pub fn status_report(r: &StatusReport) {
     line("Uptime", &r.uptime.map(uptime).unwrap_or_else(unknown));
     let trash = match r.trash_bytes {
         Some(bytes) => format!("{} in the Trash", Size(bytes)),
-        None => "Trash unknown (needs Full Disk Access)".into(),
+        None => "Trash unknown (needs Full Disk Access — run `cmac doctor`)".into(),
     };
     line("Reclaim", &format!("up to {} in safe caches (cmac clean) · {trash}", Size(r.safe_bytes)));
 }

@@ -50,6 +50,9 @@ pub fn plan_clean(
     } else {
         for src in &sources {
             let c = src.category();
+            if sel.exclude_categories.iter().any(|e| e == c.id) {
+                continue;
+            }
             let wanted = if sel.ids.is_some() || sel.every_risk {
                 // The user names or picks single items: any removable category may hold them.
                 src.policy() != CleanPolicy::Never && (c.id != "trash" || sel.disposal == Disposal::Permanent)
@@ -167,9 +170,10 @@ pub(super) fn collect_children(
     plan: &mut CleanPlan,
 ) {
     let id = rule.category.id;
-    let cutoff = rule
-        .old_after_days
-        .map(|d| days_before(sel.now, sel.older_than_days.unwrap_or(d)));
+    let cutoff = sel
+        .older_than_days
+        .or(rule.old_after_days)
+        .map(|d| days_before(sel.now, d));
 
     for rel in rule.locations {
         let root = home.join(rel);
@@ -193,17 +197,26 @@ pub(super) fn collect_children(
             plan.skipped.push(Skipped { what: root.display().to_string(), reason: "cannot read directory".into() });
             continue;
         };
-        for child in listing.entries {
-            // A child that is, or contains, another category's location belongs to that category.
-            if all_locations.iter().any(|(owner, l)| *owner != id && l.starts_with(&child.path)) {
-                continue;
+        let owned_elsewhere = |child: &FsEntry| {
+            all_locations.iter().any(|(owner, l)| *owner != id && l.starts_with(&child.path))
+        };
+        if let Some(cutoff) = cutoff {
+            let matching: Vec<(Category, PathBuf, NodeKind)> = listing
+                .entries
+                .into_par_iter()
+                // A child that is, or contains, another category's location belongs to that category.
+                .filter(|child| !owned_elsewhere(child))
+                .filter(|child| newest_mtime(fs, child).is_some_and(|m| m < cutoff))
+                .map(|child| (rule.category, child.path, child.kind))
+                .collect();
+            out.extend(matching);
+        } else {
+            for child in listing.entries {
+                if owned_elsewhere(&child) {
+                    continue;
+                }
+                out.push((rule.category, child.path, child.kind));
             }
-            if let Some(cutoff) = cutoff
-                && newest_mtime(fs, &child).is_none_or(|m| m >= cutoff)
-            {
-                continue;
-            }
-            out.push((rule.category, child.path, child.kind));
         }
     }
 }

@@ -15,6 +15,7 @@ const HOME: &str = "/Users/me";
 fn sel() -> Selection {
     Selection {
         categories: vec![],
+        exclude_categories: vec![],
         every_risk: false,
         ids: None,
         projects: vec![],
@@ -61,6 +62,25 @@ fn review_category_needs_explicit_request() {
     let p = plan(&base(), &s).unwrap();
     assert_eq!(p.items.len(), 1);
     assert_eq!(p.items[0].category.id, "dot-cache");
+}
+
+#[test]
+fn exclude_categories_skips_defaults_but_explicit_category_overrides() {
+    let mut fs = base();
+    fs.dir("/Users/me/Library/Logs", 0);
+    fs.file("/Users/me/Library/Logs/app.log", 1_000);
+    let excluded = Selection { exclude_categories: vec!["user-logs".into()], ..sel() };
+    let p = plan(&fs, &excluded).unwrap();
+    assert!(!p.items.iter().any(|i| i.category.id == "user-logs"));
+
+    let explicit = Selection {
+        categories: vec!["user-logs".into()],
+        exclude_categories: vec!["user-logs".into()],
+        ..sel()
+    };
+    let p2 = plan(&fs, &explicit).unwrap();
+    assert_eq!(p2.items.len(), 1);
+    assert_eq!(p2.items[0].category.id, "user-logs");
 }
 
 #[test]
@@ -123,6 +143,29 @@ fn downloads_only_old_entries() {
     assert_eq!(names, vec!["old.dmg"]);
     let s = Selection { older_than_days: Some(1), ..s };
     assert_eq!(plan(&fs, &s).unwrap().items.len(), 2, "old.dmg and new.dmg; mixed still has a 1-day-old file");
+}
+
+#[test]
+fn older_than_days_applies_to_any_category() {
+    let mut fs = FakeFileSystem::new();
+    fs.dir(HOME, 0);
+    fs.dir("/Users/me/Library", 0);
+    fs.dir("/Users/me/Library/Caches", 0);
+    fs.dir("/Users/me/Library/Caches/com.old.app", 0);
+    fs.file_modified("/Users/me/Library/Caches/com.old.app/blob", 5_000, day(10));
+    fs.dir("/Users/me/Library/Caches/com.recent.app", 0);
+    fs.file_modified("/Users/me/Library/Caches/com.recent.app/blob", 2_000, day(95));
+    fs.dir("/Users/me/Library/Caches/com.undated.app", 0);
+    fs.file("/Users/me/Library/Caches/com.undated.app/blob", 3_000);
+
+    let s = Selection {
+        categories: vec!["user-caches".into()],
+        older_than_days: Some(30),
+        ..sel()
+    };
+    let p = plan(&fs, &s).unwrap();
+    let paths: Vec<_> = p.items.iter().map(|i| i.path.display().to_string()).collect();
+    assert_eq!(paths, vec!["/Users/me/Library/Caches/com.old.app"]);
 }
 
 #[test]

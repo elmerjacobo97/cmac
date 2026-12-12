@@ -24,6 +24,7 @@ const fn task(
 }
 
 const DOCKER: &[&str] = &["Library/Containers/com.docker.docker", ".docker"];
+const BREW: &[&str] = &["Library/Caches/Homebrew", "/opt/homebrew/Cellar", "/usr/local/Cellar"];
 
 /// In the order they run. `-f` only stops Docker from asking again.
 pub static TASKS: &[Task] = &[
@@ -36,12 +37,43 @@ pub static TASKS: &[Task] = &[
         &["docker", "image", "prune", "-a", "-f"], DOCKER),
     task("pnpm-store", "pnpm packages no project uses", Risk::Safe, "Downloaded again when needed.",
         &["pnpm", "store", "prune"], &["Library/pnpm"]),
+    task("go-modules", "Go module cache", Risk::Review, "Modules download again when needed.",
+        &["go", "clean", "-modcache"], &["go/pkg/mod"]),
+    task("conda-packages", "Conda package cache", Risk::Review, "Environments may link into it; packages download again when needed.",
+        &["conda", "clean", "--all", "--yes"], &[".conda/pkgs"]),
+    task("uv-cache", "uv cache", Risk::Safe, "Packages download again when needed.",
+        &["uv", "cache", "prune"], &[".cache/uv"]),
+    task("npm-cache", "npm cache", Risk::Safe, "Packages download again when needed.",
+        &["npm", "cache", "clean", "--force"], &[".npm"]),
     task("simulators", "Simulators of missing runtimes", Risk::Safe, "Their app data goes with them.",
         &["xcrun", "simctl", "delete", "unavailable"], &["Library/Developer/CoreSimulator"]),
     task("homebrew", "Old Homebrew versions and downloads", Risk::Safe, "Installed versions stay.",
-        &["brew", "cleanup"], &["Library/Caches/Homebrew", "/opt/homebrew", "/usr/local/Cellar"]),
+        &["brew", "cleanup"], BREW),
+    task("brew-autoremove", "Unused Homebrew dependencies", Risk::Safe, "Homebrew removes formulae no installed formula needs.",
+        &["brew", "autoremove"], BREW),
+    task("time-machine-snapshots", "Local Time Machine snapshots", Risk::Review,
+        "Snapshot size is unknown; thinning removes local restore points managed by Time Machine.",
+        &["tmutil", "thinlocalsnapshots", "/", "100000000000", "1"], &[]),
 ];
 
 pub fn task_for(id: &str) -> Option<&'static Task> {
     TASKS.iter().find(|t| t.category.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn task_ids_are_unique_kebab_case_and_have_commands() {
+        let mut seen = HashSet::new();
+        for task in TASKS {
+            let id = task.category.id;
+            assert!(seen.insert(id), "duplicate task id {id}");
+            assert!(!id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c == '-'), "{id}");
+            assert!(!task.command.is_empty(), "empty command for {id}");
+            assert_ne!(task.category.risk, Risk::Dangerous);
+        }
+    }
 }

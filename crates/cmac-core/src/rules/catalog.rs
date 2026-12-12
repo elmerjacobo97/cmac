@@ -41,9 +41,14 @@ pub static CATALOG: &[Rule] = &[
         clean: CleanPolicy::Contents,
     },
     Rule {
-        category: cat("xcode-device-support", "Xcode device support", "Debug symbols copied from connected iOS devices", Risk::Safe,
+        category: cat("xcode-device-support", "Xcode device support", "Debug symbols copied from connected Apple devices", Risk::Safe,
             "Re-created when you connect a device again."),
-        locations: &["Library/Developer/Xcode/iOS DeviceSupport"],
+        locations: &[
+            "Library/Developer/Xcode/iOS DeviceSupport",
+            "Library/Developer/Xcode/watchOS DeviceSupport",
+            "Library/Developer/Xcode/tvOS DeviceSupport",
+            "Library/Developer/Xcode/visionOS DeviceSupport",
+        ],
         old_after_days: None,
         clean: CleanPolicy::Contents,
     },
@@ -70,7 +75,7 @@ pub static CATALOG: &[Rule] = &[
     },
     Rule {
         category: cat("npm-cache", "npm cache", "~/.npm download cache", Risk::Safe,
-            "Re-downloaded on the next install."),
+            "`npm cache clean --force` clears it; packages download again when needed."),
         locations: &[".npm"],
         old_after_days: None,
         clean: CleanPolicy::Contents,
@@ -133,8 +138,50 @@ pub static CATALOG: &[Rule] = &[
     },
     Rule {
         category: cat("uv-cache", "uv cache", "Python packages downloaded by uv", Risk::Safe,
-            "Same as `uv cache clean`; re-downloaded when needed."),
+            "`uv cache prune` removes entries no longer needed by installed tools."),
         locations: &[".cache/uv"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("python-caches", "Python caches", "pip, Poetry and mypy caches", Risk::Safe,
+            "Rebuilt or re-downloaded when needed."),
+        locations: &["Library/Caches/pip", ".cache/pip", "Library/Caches/pypoetry", ".cache/pypoetry", "Library/Caches/mypy", ".cache/mypy"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("swiftpm-cache", "SwiftPM cache", "Swift package manager downloads and build metadata", Risk::Safe,
+            "Recreated by the next Swift package build."),
+        locations: &["Library/Caches/org.swift.swiftpm"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("cocoapods-cache", "CocoaPods cache", "Downloaded CocoaPods sources and specs", Risk::Safe,
+            "Downloaded again on the next install."),
+        locations: &["Library/Caches/CocoaPods"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("playwright-cache", "Playwright browsers", "Browser binaries installed by Playwright", Risk::Safe,
+            "Downloaded again when a project installs its browsers."),
+        locations: &["Library/Caches/ms-playwright"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("jetbrains-cache", "JetBrains caches", "IDE indexes and caches", Risk::Safe,
+            "Rebuilt by JetBrains IDEs; quit them first."),
+        locations: &["Library/Caches/JetBrains"],
+        old_after_days: None,
+        clean: CleanPolicy::Contents,
+    },
+    Rule {
+        category: cat("diagnostic-reports", "Diagnostic reports", "Crash and diagnostic reports", Risk::Review,
+            "Keep reports you still need for debugging."),
+        locations: &["Library/Logs/DiagnosticReports"],
         old_after_days: None,
         clean: CleanPolicy::Contents,
     },
@@ -259,6 +306,8 @@ pub mod projects {
         "Rebuilt on the next Gradle run.");
     pub const PYTHON_VENV: Category = cat("project-python-venv", "Python virtualenvs", "Virtual environments inside projects", Risk::Review,
         "Recreatable only if the project has a requirements/lock file.");
+    pub const MYPY_CACHE: Category = cat("project-mypy-cache", "mypy cache", "Type-check results inside projects", Risk::Safe,
+        "Recreated by the next mypy run.");
 
     pub const GRADLE_BUILD: Category = cat("project-gradle-build", "Gradle build/", "Gradle build output", Risk::Safe,
         "Rebuilt on the next Gradle build.");
@@ -274,7 +323,7 @@ pub mod projects {
         "Restored by `pod install`; some projects commit it.");
 
     pub const ALL: &[Category] = &[
-        NODE_MODULES, RUST_TARGET, NEXT_BUILD, GRADLE_PROJECT, PYTHON_VENV, GRADLE_BUILD, FLUTTER_BUILD, SWIFT_BUILD,
+        NODE_MODULES, RUST_TARGET, NEXT_BUILD, GRADLE_PROJECT, PYTHON_VENV, MYPY_CACHE, GRADLE_BUILD, FLUTTER_BUILD, SWIFT_BUILD,
         WEB_CACHE, JS_DIST, COCOAPODS,
     ];
 }

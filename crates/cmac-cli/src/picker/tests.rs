@@ -1,5 +1,8 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::draw::fit;
@@ -8,6 +11,7 @@ use super::*;
 fn row(label: &str, size: u64) -> Row {
     Row {
         label: label.to_string(),
+        path: Some(PathBuf::from(format!("/Users/me/{label}"))),
         size,
         date: None,
         note: "today".into(),
@@ -15,6 +19,24 @@ fn row(label: &str, size: u64) -> Row {
         locked: None,
         safe: true,
         selected: false,
+    }
+}
+
+#[derive(Clone, Default)]
+struct FakeActions {
+    revealed: Rc<RefCell<Vec<PathBuf>>>,
+    ignored: Rc<RefCell<Vec<PathBuf>>>,
+}
+
+impl RowActions for FakeActions {
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        self.revealed.borrow_mut().push(path.to_path_buf());
+        Ok(())
+    }
+
+    fn ignore(&self, path: &Path) -> Result<bool, String> {
+        self.ignored.borrow_mut().push(path.to_path_buf());
+        Ok(true)
     }
 }
 
@@ -115,7 +137,7 @@ fn draws_count_size_marks_and_detail() {
     let mut p = picker();
     type_in(&mut p, " ");
     let mut terminal = Terminal::new(TestBackend::new(110, 12)).unwrap();
-    terminal.draw(|f| p.draw(f)).unwrap();
+    terminal.draw(|f| p.draw_in(f, f.area())).unwrap();
     let screen: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     for expected in ["1/3 selected · 731.0 MB", "➤ ● Postman", "⊘ Docker", "running", "detail of Postman"] {
         assert!(screen.contains(expected), "missing {expected:?} in {screen}");
@@ -134,9 +156,33 @@ fn search_also_matches_the_note_and_the_notice_is_shown() {
     review.note = "review  Downloads".into();
     let mut p = Picker::new("Select", vec![row("~/Library/Caches/x", 1), review]).with_notice("2 skipped".into());
     let mut terminal = Terminal::new(TestBackend::new(110, 12)).unwrap();
-    terminal.draw(|f| p.draw(f)).unwrap();
+    terminal.draw(|f| p.draw_in(f, f.area())).unwrap();
     let screen: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("2 skipped"), "{screen}");
     type_in(&mut p, "/downloads");
     assert_eq!(p.view, vec![1]);
+}
+
+#[test]
+fn reveal_and_ignore_actions_work_and_do_not_fire_while_searching() {
+    let actions = FakeActions::default();
+    let mut p = Picker::new("Select", vec![row("alpha", 100), row("beta", 200)])
+        .with_actions(Box::new(actions.clone()));
+
+    type_in(&mut p, "/fi");
+    assert_eq!(p.query, "fi");
+    assert!(actions.revealed.borrow().is_empty());
+    assert!(actions.ignored.borrow().is_empty());
+    press(&mut p, KeyCode::Esc);
+
+    press(&mut p, KeyCode::Char('f'));
+    assert_eq!(*actions.revealed.borrow(), vec![PathBuf::from("/Users/me/alpha")]);
+
+    press(&mut p, KeyCode::Char(' '));
+    assert_eq!(p.chosen(), vec![0]);
+    press(&mut p, KeyCode::Char('i'));
+    assert_eq!(*actions.ignored.borrow(), vec![PathBuf::from("/Users/me/alpha")]);
+    assert!(p.chosen().is_empty());
+    assert_eq!(p.rows[0].locked.as_deref(), Some(IGNORED_REASON));
+    assert_eq!(p.view, vec![1, 0]);
 }

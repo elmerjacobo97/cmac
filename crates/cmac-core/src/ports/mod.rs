@@ -62,8 +62,8 @@ pub enum Preview {
     Pending {
         /// The program's own estimate; 0 when it cannot say.
         bytes: u64,
-        /// Where it removes from, when only the program knows.
-        location: Option<PathBuf>,
+        /// Every cache or store it may change, when only the program knows.
+        locations: Vec<PathBuf>,
     },
 }
 
@@ -148,6 +148,11 @@ pub trait ContentHasher: Send + Sync {
     /// Hash of the first and last `chunk` bytes (the whole file if it is smaller than 2 * chunk).
     fn hash_ends(&self, path: &Path, chunk: u64) -> io::Result<[u8; 32]>;
     fn hash_full(&self, path: &Path) -> io::Result<[u8; 32]>;
+}
+
+/// Replaces one verified duplicate with a copy-on-write clone of its keeper.
+pub trait FileCloner: Send + Sync {
+    fn clone_over(&self, source: &Path, destination: &Path, expected_hash: [u8; 32]) -> io::Result<()>;
 }
 
 /// The parts of a launchd job plist cmac cares about.

@@ -68,6 +68,7 @@ echo 'source <(cmac completion zsh)' >> ~/.zshrc   # needs compinit, as set up b
 **Run**
 
 ```bash
+cmac                                # Open the tabbed TUI dashboard (`cmac ui`)
 cmac stats                          # Reclaimable space by category and risk
 cmac scan ~ --depth 1               # What takes up space in a folder
 cmac scan ~ -i                      # Explore on screen and mark what to trash
@@ -82,15 +83,17 @@ cmac dupes ~/Downloads ~/Documents  # Duplicate files (one copy always kept)
 cmac large ~ --min-size 1GB         # The biggest files
 cmac agents                         # Background launch agents, broken ones flagged
 cmac tools                          # Command-line tools: who installed them and what they take
-cmac status                         # Disk, memory, CPU, uptime and what can be freed
-cmac prune                          # What Docker, pnpm, Homebrew and simulators can clean up
+cmac status                         # Disk, available/purgeable space, memory, CPU and uptime
+cmac prune                          # What package managers, Homebrew and macOS can clean up
 cmac undo                           # What can be put back from the Trash (--apply does it)
+cmac doctor                         # Check Full Disk Access, config files and macOS tools
+cmac ignore list                    # Manage ~/.config/cmac/ignore safely
 cmac skill install                  # Teach your AI agent to use cmac safely
 ```
 
 Every command takes `--json`. Removing commands are dry runs until you add `--apply`; pick items with `--ids` from the dry run.
 
-> **Full Disk Access.** Give your terminal Full Disk Access (System Settings › Privacy & Security › Full Disk Access) so cmac can read all of `~/Library`. Without it, sizes are underreported and cmac tells you so.
+> **Full Disk Access.** Give your terminal Full Disk Access (System Settings › Privacy & Security › Full Disk Access) so cmac can read all of `~/Library`. Without it, sizes are underreported and cmac tells you so — run `cmac doctor` to check which protected folders are readable.
 
 ## Safety
 
@@ -118,11 +121,29 @@ Add `-i` to `clean`, `uninstall`, `tools`, `installer`, `dupes`, `large` or `age
    ○ ~/Library/Logs/x                 503.8 KB   safe    Logs
 ```
 
-Space ticks, `a` ticks every visible `safe` item, `/` searches, `s` sorts, `o` reverses, Enter continues and `q` leaves without changing anything. Nothing starts ticked (except the `safe` files of an app you chose to uninstall). What you tick is listed again and confirmed before it goes to the Trash. `clean -i` also offers the `review` categories.
+Space ticks, `a` ticks every visible `safe` item, `/` searches, `s` sorts, `o` reverses, `f` reveals in Finder, `i` adds to `~/.config/cmac/ignore`, Enter continues and `q` leaves without changing anything. Nothing starts ticked (except the `safe` files of an app you chose to uninstall). What you tick is listed again and confirmed before it goes to the Trash. `clean -i` also offers the `review` categories.
+
+Running `cmac` in a terminal with no subcommand (or `cmac ui`) opens the unified tabbed dashboard covering **Status**, **Clean**, **Scan**, **Apps**, **Tools** and **Undo** (`Tab` / `1`–`6` to switch tabs, `r` to refresh, `q` to quit). When piped outside a terminal, `cmac` prints help instead.
+
+### Configuration (`~/.config/cmac/config.toml`)
+
+Optional defaults so you do not have to repeat flags on every run (`stats`, `clean`, `status`, `ui`). CLI flags always take precedence over `config.toml`, and any syntax error or unknown category fails closed:
+
+```toml
+projects = ["~/Projects", "/Volumes/T7SHIELD/Projects"]
+min_size = "100MB"
+older_than_days = 30
+exclude_categories = ["jetbrains-cache"]
+```
+
+- `projects`: default project folders for `stats`, `clean` and `ui` (currently unmounted or missing folders are skipped with a note rather than failing).
+- `min_size`: hides smaller categories in the `stats` table (`--json` remains complete).
+- `older_than_days`: default age threshold for `clean` (Downloads still defaults to 30 when unset).
+- `exclude_categories`: category ids omitted from `stats`, `status` `safe_bytes`, and implicit `clean` (passing `-c <id>` explicitly overrides it).
 
 ### Ignore list
 
-Put what cmac must never remove in `~/.config/cmac/ignore`, one path per line:
+Put what cmac must never remove in `~/.config/cmac/ignore` (or manage it with `cmac ignore list | add <PATH> | remove <PATH> | check <PATH>`):
 
 ```text
 # simulators I still need
@@ -145,6 +166,9 @@ The examples below are shortened. Sizes and items depend on your Mac.
 | `↑` `↓` | move |
 | `→` / `enter` | open the folder |
 | `←` | go back |
+| `/` | search inside the current folder (`enter` keeps filter, `esc` clears) |
+| `s` / `o` | cycle sort (size, name, oldest) / reverse |
+| `f` / `i` | reveal in Finder / add to `~/.config/cmac/ignore` |
 | `space` | mark or unmark |
 | `d` | review what is marked and confirm |
 | `q` | leave without changing anything |
@@ -175,7 +199,7 @@ $ cmac stats
 ╰───────────────────┴─────────╯
 ```
 
-Categories cover app caches and logs, Xcode and simulators, editor caches (VS Code, Cursor), package managers (Homebrew, npm, pnpm, Bun, Yarn, Cargo, Gradle, Maven, NuGet, uv, Dart/Flutter, Conda, Go), AI model downloads, Android emulators, Docker, iOS backups, Downloads and the Trash. Some are report-only: `cmac` shows their size and the right tool to clean them.
+Categories cover app caches and logs, Xcode device support and simulators, editor caches (VS Code, Cursor, JetBrains), package managers (Homebrew, npm, pnpm, Bun, Yarn, Cargo, Gradle, Maven, NuGet, uv, pip, Poetry, mypy, Dart/Flutter, Conda, Go, SwiftPM, CocoaPods, Playwright), AI model downloads, Android emulators, Docker, iOS backups, diagnostic reports, Downloads and the Trash. Some are report-only: `cmac` shows their size and the right tool to clean them.
 
 `safe` regenerates on its own (caches, logs, build output). `review` may hold files you care about (Downloads, model downloads in `~/.cache`, the pnpm store).
 
@@ -206,7 +230,7 @@ $ cmac clean --ids c-b851ce68ff,c-74c3ae4e56 --apply
  Free space on this Mac: 12.6 GB (unchanged until you empty the Trash)
 ```
 
-Options: `-c/--category ID`, `--projects DIR`, `--older-than-days N` (Downloads, default 30), `--ids`, `--apply`, `--permanent`, `-y/--yes`, `-v`, `--json`.
+Options: `-c/--category ID`, `--projects DIR`, `--older-than-days N` (applies to every category and project folder; Downloads defaults to 30), `--ids`, `--apply`, `--permanent`, `-y/--yes`, `-v`, `--json`.
 
 ### Apps and Uninstall
 
@@ -252,10 +276,16 @@ cmac prune -i                                # pick on screen
 | `docker-dangling-images` | `docker image prune -f` |
 | `docker-unused-images` (only by id) | `docker image prune -a -f` (images you built must be built again) |
 | `pnpm-store` | `pnpm store prune` (the store used from the current folder) |
+| `go-modules` (only by id) | `go clean -modcache` |
+| `conda-packages` (only by id) | `conda clean --all --yes` |
+| `uv-cache` | `uv cache prune` |
+| `npm-cache` | `npm cache clean --force` |
 | `simulators` | `xcrun simctl delete unavailable` |
 | `homebrew` | `brew cleanup` |
+| `brew-autoremove` | `brew autoremove` |
+| `time-machine-snapshots` (only by id) | `tmutil thinlocalsnapshots / 100000000000 1` |
 
-Docker containers and volumes are never touched, and a Docker host or builder on another machine is left alone.
+Docker containers and volumes are never touched, and a Docker host or builder on another machine is left alone. Local Time Machine snapshots are a `review` task because thinning removes local restore points.
 
 ### Command-line tools
 
@@ -287,7 +317,7 @@ cmac installer --ids c-1a2b3c4d5e --apply   # move the chosen ones to the Trash
 
 ### Duplicates
 
-`cmac dupes <DIR>...` compares files by size, then a BLAKE3 hash of both ends, then a full hash. Hardlinks are not duplicates. The kept copy is the one outside Downloads, then the oldest, then the shortest path.
+`cmac dupes <DIR>...` compares files by size, then a BLAKE3 hash of both ends, then a full hash. Hardlinks are not duplicates. By default the kept copy is outside Downloads/Trash, then the oldest, then the shortest path. `--keep oldest|newest|shortest` selects a different keeper rule; `--prefer DIR` prioritizes a folder within the searched roots.
 
 ```text
 $ cmac dupes ~/Downloads ~/Documents
@@ -301,6 +331,8 @@ $ cmac dupes ~/Downloads ~/Documents
 ```
 
 Right before removing a copy, cmac hashes it and the kept copy again; if the kept copy changed or disappeared, nothing is removed. APFS copies made with Finder may share disk blocks, so the real gain can be smaller.
+
+To keep both paths while sharing APFS blocks, use `cmac dupes <DIR>... --clone --apply` (and `--yes` for non-interactive use). This only works when both files are on the same APFS volume. It replaces each duplicate with a copy-on-write clone of the kept file; the duplicate's metadata becomes the keeper's metadata, and `cmac undo` cannot reverse it. The dry run is `cmac dupes <DIR>... --clone`.
 
 ### Large files
 
@@ -390,7 +422,7 @@ cmac apps --json | jq '.apps[] | {name, bytes, leftover_bytes}'
 cmac clean --json | jq '.items[] | {id, category, risk, path, bytes}'
 ```
 
-Removing commands share one shape: `mode` (`dry-run`, `trash`, `permanent`), `items[]`, `skipped[]`, `total_bytes`, and after `--apply`, `results[]` (`done`, `skipped` or `failed`, with a message) and `done_bytes`. `uninstall` adds `app` and `running`, `dupes` adds `groups`, `agents` adds `agents`. Full reference: [skills/cmac/references/json.md](skills/cmac/references/json.md).
+Removing commands share one shape: `mode` (`dry-run`, `trash`, `permanent`, `clone-dry-run` or `clone`), `items[]`, `skipped[]`, `total_bytes`, and after `--apply`, `results[]` (`done`, `skipped` or `failed`, with a message) and `done_bytes`. `uninstall` adds `app` and `running`, `dupes` adds `groups`, `agents` adds `agents`. Full reference: [skills/cmac/references/json.md](skills/cmac/references/json.md).
 
 </details>
 

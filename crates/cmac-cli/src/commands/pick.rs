@@ -17,11 +17,13 @@ pub(super) fn pick_items(
     if plan.items.is_empty() {
         return Ok(true);
     }
+    let home = super::home()?;
     let rows = plan
         .items
         .iter()
         .map(|i| picker::Row {
             label: render::display_name(&i.path),
+            path: Some(i.path.clone()),
             size: i.size,
             date: None,
             note: format!("{:<6}  {}", i.category.risk.as_str(), i.category.name),
@@ -34,7 +36,12 @@ pub(super) fn pick_items(
     let skipped = (!plan.skipped.is_empty()).then(|| format!("{} skipped (listed afterwards)", plan.skipped.len()));
     let notice = skipped.into_iter().chain(hint.map(str::to_string)).collect::<Vec<_>>().join(" · ");
 
-    let picker::Exit::Accept(chosen) = picker::Picker::new(title, rows).paths().with_notice(notice).run()? else {
+    let picker::Exit::Accept(chosen) = picker::Picker::new(title, rows)
+        .paths()
+        .with_notice(notice)
+        .with_actions(Box::new(picker::MacActions::new(home)))
+        .run()?
+    else {
         println!(" Cancelled. Nothing was changed.");
         return Ok(false);
     };

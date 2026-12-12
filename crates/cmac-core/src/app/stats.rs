@@ -15,6 +15,18 @@ pub struct StatsOptions {
     pub now: SystemTime,
     /// Folders to search for project artifacts (node_modules, target/, ...).
     pub projects: Vec<PathBuf>,
+    /// Category ids omitted from results (e.g. from `config.toml`).
+    pub exclude_categories: Vec<String>,
+}
+
+impl Default for StatsOptions {
+    fn default() -> Self {
+        Self {
+            now: SystemTime::UNIX_EPOCH,
+            projects: Vec::new(),
+            exclude_categories: Vec::new(),
+        }
+    }
 }
 
 /// One existing, measured location of a rule.
@@ -53,7 +65,14 @@ pub fn stats(
     opts: &StatsOptions,
     progress: &dyn ProgressSink,
 ) -> StatsReport {
-    stats_matching(fs, home, rules, opts, |_| true, progress)
+    stats_matching(
+        fs,
+        home,
+        rules,
+        opts,
+        |r| !opts.exclude_categories.iter().any(|e| e == r.category.id),
+        progress,
+    )
 }
 
 /// Like [`stats`], measuring only rules where `include` returns true while still
@@ -159,6 +178,9 @@ pub(crate) fn stats_matching(
     for search in searches {
         issues.extend(search.issues);
         for f in search.found {
+            if opts.exclude_categories.iter().any(|e| e == f.category.id) {
+                continue;
+            }
             by_cat.entry(f.category.id).or_insert_with(|| (f.category, Vec::new())).1.push(f.path);
         }
     }
@@ -233,7 +255,11 @@ mod tests {
     const HOME: &str = "/Users/me";
 
     fn opts() -> StatsOptions {
-        StatsOptions { now: SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400), projects: vec![] }
+        StatsOptions {
+            now: SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400),
+            projects: vec![],
+            exclude_categories: vec![],
+        }
     }
 
     fn run(fs: &FakeFileSystem, opts: &StatsOptions) -> StatsReport {
@@ -372,5 +398,83 @@ mod tests {
 
         let counts = progress.0.into_inner().unwrap();
         assert_eq!(counts, (1..=counts.len() as u64).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn new_nested_categories_are_attributed_without_double_counting() {
+        let mut fs = FakeFileSystem::new();
+        for dir in [
+            HOME,
+            "/Users/me/Library",
+            "/Users/me/Library/Caches",
+            "/Users/me/Library/Caches/pip",
+            "/Users/me/Library/Caches/org.swift.swiftpm",
+            "/Users/me/Library/Caches/CocoaPods",
+            "/Users/me/Library/Caches/ms-playwright",
+            "/Users/me/Library/Caches/JetBrains",
+            "/Users/me/Library/Logs",
+            "/Users/me/Library/Logs/DiagnosticReports",
+            "/Users/me/Library/Developer",
+            "/Users/me/Library/Developer/Xcode",
+            "/Users/me/Library/Developer/Xcode/watchOS DeviceSupport",
+            "/Users/me/Library/Developer/Xcode/tvOS DeviceSupport",
+            "/Users/me/Library/Developer/Xcode/visionOS DeviceSupport",
+            "/Users/me/.cache",
+            "/Users/me/.cache/mypy",
+        ] {
+            fs.dir(dir, 0);
+        }
+        fs.file("/Users/me/Library/Caches/app.bin", 1_000);
+        fs.file("/Users/me/Library/Caches/pip/wheel", 2_000);
+        fs.file("/Users/me/.cache/mypy/cache", 1_500);
+        fs.file("/Users/me/.cache/other", 500);
+        fs.file("/Users/me/Library/Caches/org.swift.swiftpm/pkg", 3_000);
+        fs.file("/Users/me/Library/Caches/CocoaPods/spec", 4_000);
+        fs.file("/Users/me/Library/Caches/ms-playwright/chromium", 5_000);
+        fs.file("/Users/me/Library/Caches/JetBrains/idx", 6_000);
+        fs.file("/Users/me/Library/Logs/app.log", 700);
+        fs.file("/Users/me/Library/Logs/DiagnosticReports/app.crash", 800);
+        fs.file("/Users/me/Library/Developer/Xcode/watchOS DeviceSupport/sym", 1_100);
+        fs.file("/Users/me/Library/Developer/Xcode/tvOS DeviceSupport/sym", 1_200);
+        fs.file("/Users/me/Library/Developer/Xcode/visionOS DeviceSupport/sym", 1_300);
+
+        let r = run(&fs, &opts());
+        assert_eq!(total(&r, "user-caches"), Some(1_000));
+        assert_eq!(total(&r, "python-caches"), Some(3_500));
+        assert_eq!(total(&r, "dot-cache"), Some(500));
+        assert_eq!(total(&r, "swiftpm-cache"), Some(3_000));
+        assert_eq!(total(&r, "cocoapods-cache"), Some(4_000));
+        assert_eq!(total(&r, "playwright-cache"), Some(5_000));
+        assert_eq!(total(&r, "jetbrains-cache"), Some(6_000));
+        assert_eq!(total(&r, "user-logs"), Some(700));
+        assert_eq!(total(&r, "diagnostic-reports"), Some(800));
+        assert_eq!(total(&r, "xcode-device-support"), Some(3_600));
+        let sum: u64 = r.categories.iter().map(|c| c.total).sum();
+        assert_eq!(sum, 28_100);
+    }
+
+    #[test]
+    fn excluded_categories_are_omitted_without_leaking_nested_bytes() {
+        let mut fs = FakeFileSystem::new();
+        fs.dir(HOME, 0);
+        fs.dir("/Users/me/Library", 0);
+        fs.dir("/Users/me/Library/Caches", 0);
+        fs.file("/Users/me/Library/Caches/app.bin", 1_000);
+        fs.dir("/Users/me/Library/Caches/JetBrains", 0);
+        fs.file("/Users/me/Library/Caches/JetBrains/idx", 6_000);
+        fs.dir("/proj", 0);
+        fs.dir("/proj/app", 0);
+        fs.dir("/proj/app/node_modules", 0);
+        fs.file("/proj/app/node_modules/x.js", 5_000);
+
+        let with = StatsOptions {
+            projects: vec!["/proj".into()],
+            exclude_categories: vec!["jetbrains-cache".into(), "project-node-modules".into()],
+            ..opts()
+        };
+        let r = run(&fs, &with);
+        assert_eq!(total(&r, "user-caches"), Some(1_000));
+        assert_eq!(total(&r, "jetbrains-cache"), None);
+        assert_eq!(total(&r, projects::NODE_MODULES.id), None);
     }
 }

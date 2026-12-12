@@ -60,7 +60,7 @@ Create `crates/cmac-<x>`, depend on `cmac-core`, `cmac-infra-macos` and `cmac-ap
 - New ports: `ContentHasher` (`hash_ends`, `hash_full`; `Blake3Hasher` refuses non-regular files) and `LaunchInspector` (`read_job` via the `plist` crate, `loaded_labels` via `launchctl list`). Fakes: `FakeHasher`, `FakeLaunchInspector`.
 - `FsEntry.len` (apparent size) added: duplicates are compared by length, not allocated blocks.
 - `app/walk.rs` is the shared walker for `dupes` and `large`: `validate_roots` (no system folders, `~/Library` or packages), skip rules from `rules::files`, and `reachable()` which apply uses to re-check that an item is somewhere the walk would go.
-- `app/dupes.rs`: size -> ends hash -> full hash; hardlinks collapsed by `FileId`; keeper rank = (in Downloads/Trash, unknown mtime, mtime, path length, path). Apply re-hashes item and keeper and refuses when the keeper is missing, changed, the same inode, or also being removed.
+- `app/dupes.rs`: size -> ends hash -> full hash; hardlinks collapsed by `FileId`; default keeper rank = (in Downloads/Trash, unknown mtime, mtime, path length, path), with oldest/newest/shortest and preferred-folder options. Apply re-hashes item and keeper and refuses when the keeper is missing, changed, the same inode, or also being removed. Clone mode uses the macOS adapter to atomically replace duplicate contents with APFS clones while retaining each path.
 - `app/large.rs`: filter by `disk_size` and mtime; ids are resolved before `--top` truncation. The CLI requires `--ids` to apply.
 - `app/agents.rs`: status `ok`/`broken`/`unknown` (unmounted `/Volumes/<x>` is unknown, never broken); owner via the Phase 4 matching helpers (`claims`, `vendor`); only broken user agents become plan items, and apply re-reads the plist.
 - All three reuse `CleanPlan`/`CleanReport`, `guard::{check_live, dispose}` and the CLI `run_flow`.
@@ -133,8 +133,20 @@ Removing: `plan_tool` refuses blocked tools (`tool_blocks`: needed by another, b
 
 ## Status
 
-`status` reads the machine through the `SystemInspector` port (`cmac-infra-macos/src/system.rs`: `sysctl`, `memory_pressure`, `ps`, `pmset`, `df`) and reuses `stats` for what can be freed. Anything unreadable is `None`. It changes nothing, and there is deliberately no memory "cleaning".
+`status` reads the machine through the `SystemInspector` port (`cmac-infra-macos/src/system.rs`: `sysctl`, `memory_pressure`, `ps`, `pmset`, `df`, Foundation volume capacity) and reuses `stats` for what can be freed. Disk free blocks from `df` and macOS available capacity (which may include purgeable space) are reported separately. Anything unreadable is `None`. It changes nothing, and there is deliberately no memory "cleaning".
 
 ## Prune
 
 `rules/prune.rs` lists the tasks: id, risk, exact command and what it removes from. `plan_prune` asks the `Maintenance` port what there is to do and drops a task if anything it touches is on the ignore list. `select_tasks` keeps `safe` ones unless ids are given; `apply_prune` looks again before each command and reports `Permanent`. The adapter refuses a Docker host or buildx builder that is not local, both when previewing and running. `run_flow` asks to type `prune`.
+
+## Configuration, `ignore` CLI, universal `--older-than-days`, and `doctor`
+
+- `app/config.rs` parses `~/.config/cmac/config.toml` (`projects`, `min_size`, `older_than_days`, `exclude_categories`) fail-closed in `cmac-core` with zero extra dependencies. Excluded categories stay in `stats_matching`'s `all_targets` skip set so nested directories never bleed into parent rules (`user-caches`), and explicit `-c <id>` in `clean` overrides `exclude_categories`.
+- `app/ignore.rs` exposes `IgnoreEntry`, `matching_entry`, `add_ignore_entry` and `remove_ignore_entry` (comment-preserving, fail-closed on broken files), backed by atomic `write_ignore_file` in `cmac-infra-macos` for `cmac ignore list|add|remove|check` and the TUI `i` shortcut.
+- `app/clean/plan.rs` applies `Selection.older_than_days.or(rule.old_after_days)` uniformly across catalog rules in parallel via Rayon (`newest_mtime < cutoff`, fail-safe when unknown).
+- `app/doctor.rs` probes TCC/Full Disk Access folders (`~/.Trash`, Safari, Mail, iOS backups, `/Library/LaunchDaemons`) via `FileSystem`, validates `ignore`, `config.toml` and `history.jsonl`, and summarizes macOS/optional CLI tools.
+
+## Unified Picker/Browser and Dashboard TUI
+
+- `Node.modified` propagates newest child timestamps so `Browser` (`scan -i`) supports sorting by size, name or oldest (`s` / `o`) alongside `/` search, `f` Finder reveal and `i` ignore (`picker/actions.rs`: `RowActions`), matching `Picker`.
+- `cmac` (in a TTY) / `cmac ui` mounts `tui/` (`Dashboard`), a 6-tab Ratatui workspace (`Status`, `Clean`, `Scan`, `Apps`, `Tools`, `Undo`) backed by lazy background worker threads (`mpsc` + `AtomicU64` progress), in-TUI confirmation modals (yes/no and typed `"uninstall"` for package-manager tools), `Guarded` trashers, and `record_history`.

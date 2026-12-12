@@ -22,7 +22,7 @@ pub fn run_agents(args: AgentsArgs) -> Result<()> {
         }
         report.plan.items.retain(|i| a.ids.contains(&i.id));
     }
-    let ignore = ignore_list(&home)?;
+    let mut ignore = ignore_list(&home)?;
     ignore.filter(&mut report.plan);
     if a.interactive {
         let agents = &report.agents;
@@ -35,6 +35,8 @@ pub fn run_agents(args: AgentsArgs) -> Result<()> {
         if !pick_items("Select broken agents to remove", &mut report.plan, None, detail)? {
             return Ok(());
         }
+        ignore = ignore_list(&home)?;
+        ignore.filter(&mut report.plan);
     }
     let r = run_flow(
         "agents",

@@ -22,11 +22,19 @@ impl Maintenance for MacMaintenance {
             "docker-unused-images" => docker(|| reclaimable("Images")),
             "pnpm-store" => installed("pnpm", || {
                 let store = PathBuf::from(ask("pnpm", &["store", "path"])?.trim());
-                Ok(match store.is_dir() {
-                    true => Preview::Pending { bytes: 0, location: Some(store) },
-                    false => Preview::Nothing,
-                })
+                dirs_preview([store])
             }),
+            "go-modules" => installed("go", || dirs_preview([PathBuf::from(ask("go", &["env", "GOMODCACHE"])?.trim())])),
+            "conda-packages" => installed("conda", || {
+                let out = ask("conda", &["info", "--json"])?;
+                let info: serde_json::Value = serde_json::from_str(&out)
+                    .map_err(|e| io::Error::other(format!("unexpected `conda info` output: {e}")))?;
+                let dirs = info["pkgs_dirs"].as_array().ok_or_else(|| io::Error::other("unexpected `conda info` output"))?
+                    .iter().filter_map(|p| p.as_str()).map(PathBuf::from).collect::<Vec<_>>();
+                dirs_preview(dirs)
+            }),
+            "uv-cache" => installed("uv", || dirs_preview([PathBuf::from(ask("uv", &["cache", "dir"])?.trim())])),
+            "npm-cache" => installed("npm", || dirs_preview([PathBuf::from(ask("npm", &["config", "get", "cache"])?.trim())])),
             "simulators" => installed("xcrun", || {
                 // Without Xcode there is no `simctl`.
                 let Ok(list) = ask("xcrun", &["simctl", "list", "devices", "unavailable", "-j"]) else {
@@ -35,6 +43,10 @@ impl Maintenance for MacMaintenance {
                 Ok(pending(count_devices(&list)? > 0, 0))
             }),
             "homebrew" => installed("brew", || Ok(parse_brew(&ask("brew", &["cleanup", "-n"])?))),
+            "brew-autoremove" => installed("brew", || Ok(parse_autoremove(&ask("brew", &["autoremove", "--dry-run"])?))),
+            "time-machine-snapshots" => installed("tmutil", || {
+                Ok(pending(count_snapshots(&ask("tmutil", &["listlocalsnapshots", "/"])?) > 0, 0))
+            }),
             _ => Err(io::Error::other("unknown task")),
         }
     }
@@ -54,9 +66,28 @@ impl Maintenance for MacMaintenance {
 
 fn pending(any: bool, bytes: u64) -> Preview {
     match any {
-        true => Preview::Pending { bytes, location: None },
+        true => Preview::Pending { bytes, locations: Vec::new() },
         false => Preview::Nothing,
     }
+}
+
+fn dirs_preview(dirs: impl IntoIterator<Item = PathBuf>) -> io::Result<Preview> {
+    let mut locations = Vec::new();
+    for path in dirs {
+        match std::fs::read_dir(&path) {
+            Ok(mut entries) => {
+                if entries.next().transpose()?.is_some() {
+                    locations.push(path);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(match locations.is_empty() {
+        true => Preview::Nothing,
+        false => Preview::Pending { bytes: 0, locations },
+    })
 }
 
 /// `Missing` when the program is not on the `PATH`.
@@ -104,13 +135,17 @@ fn builder_driver(inspect: &str) -> Option<&str> {
 }
 
 fn ask(program: &str, args: &[&str]) -> io::Result<String> {
-    let out = Command::new(program)
-        .args(args)
+    let mut command = Command::new(program);
+    command.args(args)
         .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .env("HOMEBREW_NO_AUTOREMOVE", "1")
         .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .output()?;
+        .stdin(Stdio::null());
+    if program == "brew" && args.first() == Some(&"autoremove") {
+        command.env_remove("HOMEBREW_NO_AUTOREMOVE");
+    } else {
+        command.env("HOMEBREW_NO_AUTOREMOVE", "1");
+    }
+    let out = command.output()?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -164,6 +199,20 @@ fn parse_brew(out: &str) -> Preview {
     pending(out.lines().any(|l| l.starts_with("Would remove")), total.unwrap_or(0))
 }
 
+fn parse_autoremove(out: &str) -> Preview {
+    pending(
+        out.lines().any(|line| {
+            let line = line.trim_start().trim_start_matches("==> ");
+            line.starts_with("Would autoremove") || line.starts_with("Would uninstall")
+        }),
+        0,
+    )
+}
+
+fn count_snapshots(out: &str) -> usize {
+    out.lines().filter(|line| line.trim().starts_with("com.apple.TimeMachine.")).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +227,38 @@ mod tests {
         let out = "Would remove: /x (1MB)\n==> This operation would free approximately 1.5MB of disk space.";
         assert_eq!(parse_brew(out), pending(true, 1_500_000));
         assert_eq!(parse_brew(""), Preview::Nothing);
+        assert_eq!(parse_autoremove("==> Would autoremove 1 unneeded formula:\nfoo\n"), pending(true, 0));
+        assert_eq!(parse_autoremove("==> Would autoremove 2 unneeded formulae:\nfoo\nbar\n"), pending(true, 0));
+        assert_eq!(parse_autoremove("Would uninstall (because it is unused):\nfoo\n"), pending(true, 0));
+        assert_eq!(parse_autoremove(""), Preview::Nothing);
+        assert_eq!(parse_autoremove("Nothing to autoremove\n"), Preview::Nothing);
+        assert_eq!(count_snapshots("Snapshots for disk /:\n"), 0);
+        assert_eq!(
+            count_snapshots(
+                "Snapshots for disk /:\n  com.apple.TimeMachine.2026-12-12-000000.local\ncom.apple.TimeMachine.2026-12-12-010000.local\n"
+            ),
+            2
+        );
+    }
+
+    #[test]
+    fn dirs_preview_ignores_empty_and_missing_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty");
+        let missing = dir.path().join("missing");
+        let populated_a = dir.path().join("populated-a");
+        let populated_b = dir.path().join("populated-b");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&populated_a).unwrap();
+        std::fs::create_dir(&populated_b).unwrap();
+
+        assert_eq!(dirs_preview([empty.clone(), missing.clone()]).unwrap(), Preview::Nothing);
+
+        std::fs::write(populated_a.join("item"), b"x").unwrap();
+        std::fs::write(populated_b.join("item"), b"y").unwrap();
+        assert_eq!(
+            dirs_preview([empty, missing, populated_a.clone(), populated_b.clone()]).unwrap(),
+            Preview::Pending { bytes: 0, locations: vec![populated_a, populated_b] }
+        );
     }
 }

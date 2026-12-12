@@ -113,6 +113,7 @@ fn classify(fs: &dyn FileSystem, name: &str, siblings: &HashSet<String>, path: &
         ".angular" if has("angular.json") => Some(cats::WEB_CACHE),
         "dist" if has("package.json") => Some(cats::JS_DIST),
         "Pods" if has("Podfile") => Some(cats::COCOAPODS),
+        ".mypy_cache" => Some(cats::MYPY_CACHE),
         ".venv" | "venv" if fs.stat(&path.join("pyvenv.cfg")).is_ok() => Some(cats::PYTHON_VENV),
         _ => None,
     }
@@ -145,12 +146,14 @@ mod tests {
         fs.dir("/p/py", 0);
         fs.dir("/p/py/.venv", 0);
         fs.file("/p/py/.venv/pyvenv.cfg", 1);
+        fs.dir("/p/py/.mypy_cache", 0);
         fs.dir("/p/py/venv", 0); // plain folder named venv: no pyvenv.cfg
 
         let s = find_artifacts(&fs, Path::new("/p"));
         assert_eq!(
             ids(&s),
             vec![
+                ("project-mypy-cache", "/p/py/.mypy_cache".into()),
                 ("project-python-venv", "/p/py/.venv".into()),
                 ("project-rust-target", "/p/rs/target".into()),
                 ("project-next-build", "/p/web/.next".into()),

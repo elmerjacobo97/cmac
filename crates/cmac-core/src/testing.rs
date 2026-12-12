@@ -2,7 +2,7 @@
 
 use crate::domain::{NodeKind, Via};
 use crate::ports::{Package, PackageInspector, PackageRemover};
-use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
+use crate::ports::{AppInspector, BundleInfo, ContentHasher, DirListing, FileCloner, FileId, FileSystem, FsEntry, LaunchInspector, LaunchJob, OpenFile, Trasher};
 use crate::domain::HistoryEntry;
 use crate::domain::{Battery, Disk, Load, Memory, Process};
 use crate::ports::SystemInspector;
@@ -199,6 +199,24 @@ impl Trasher for FakeTrasher {
     fn remove_permanently(&self, path: &Path) -> io::Result<()> {
         self.check(path)?;
         self.removed.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeFileCloner {
+    cloned: Mutex<Vec<(PathBuf, PathBuf)>>,
+}
+
+impl FakeFileCloner {
+    pub fn cloned(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.cloned.lock().unwrap().clone()
+    }
+}
+
+impl FileCloner for FakeFileCloner {
+    fn clone_over(&self, source: &Path, destination: &Path, _: [u8; 32]) -> io::Result<()> {
+        self.cloned.lock().unwrap().push((source.into(), destination.into()));
         Ok(())
     }
 }
@@ -425,14 +443,17 @@ impl SystemInspector for FakeSystemInspector {
 
 #[derive(Default)]
 pub struct FakeMaintenance {
-    pending: HashMap<String, u64>,
+    pending: HashMap<String, (u64, Vec<PathBuf>)>,
     broken: HashSet<String>,
     ran: Mutex<Vec<String>>,
 }
 
 impl FakeMaintenance {
     pub fn pending(&mut self, task: &str, bytes: u64) {
-        self.pending.insert(task.into(), bytes);
+        self.pending.insert(task.into(), (bytes, Vec::new()));
+    }
+    pub fn pending_at(&mut self, task: &str, bytes: u64, locations: Vec<PathBuf>) {
+        self.pending.insert(task.into(), (bytes, locations));
     }
     pub fn fails(&mut self, task: &str) {
         self.broken.insert(task.into());
@@ -449,7 +470,7 @@ impl Maintenance for FakeMaintenance {
             return Err(io::Error::other("it did not answer"));
         }
         Ok(match self.pending.get(task) {
-            Some(&bytes) => Preview::Pending { bytes, location: None },
+            Some((bytes, locations)) => Preview::Pending { bytes: *bytes, locations: locations.clone() },
             None => Preview::Nothing,
         })
     }

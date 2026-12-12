@@ -1,19 +1,24 @@
 //! Full-screen list to tick what to remove. It only returns which rows were chosen;
 //! planning, confirming and removing happen elsewhere.
 
+mod actions;
 mod browser;
 mod draw;
 #[cfg(test)]
 mod tests;
 
+pub use actions::{MacActions, NoopActions, RowActions};
 pub use browser::{Browser, Done};
+use cmac_core::app::IGNORED_REASON;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::widgets::ListState;
 use std::io;
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 pub struct Row {
     pub label: String,
+    pub path: Option<PathBuf>,
     pub size: u64,
     pub date: Option<SystemTime>,
     /// Short right-hand column: last use, or risk.
@@ -53,7 +58,7 @@ pub struct Picker {
     reversed: bool,
     query: String,
     searching: bool,
-    message: Option<&'static str>,
+    message: Option<String>,
     /// Labels are paths: when they do not fit, keep their end.
     paths: bool,
     /// There is a screen before this one for `esc` to return to.
@@ -61,6 +66,7 @@ pub struct Picker {
     /// Extra context next to the counter.
     notice: String,
     page: usize,
+    actions: Box<dyn RowActions>,
 }
 
 impl Picker {
@@ -79,6 +85,7 @@ impl Picker {
             back: false,
             notice: String::new(),
             page: 10,
+            actions: Box::new(NoopActions),
         };
         p.refresh();
         p
@@ -94,9 +101,18 @@ impl Picker {
         self
     }
 
+    pub fn with_actions(mut self, actions: Box<dyn RowActions>) -> Self {
+        self.actions = actions;
+        self
+    }
+
     pub fn paths(mut self) -> Self {
         self.paths = true;
         self
+    }
+
+    pub(crate) fn is_searching(&self) -> bool {
+        self.searching
     }
 
     /// Takes over the terminal until the user accepts or leaves. Choices are kept, so it
@@ -105,7 +121,7 @@ impl Picker {
         self.message = None;
         ratatui::run(|terminal| {
             loop {
-                terminal.draw(|frame| self.draw(frame))?;
+                terminal.draw(|frame| self.draw_in(frame, frame.area()))?;
                 if let Event::Key(key) = event::read()?
                     && key.kind != KeyEventKind::Release
                     && let Some(exit) = self.handle(key)
@@ -154,7 +170,7 @@ impl Picker {
         (0..self.rows.len()).filter(|&i| self.rows[i].selected).collect()
     }
 
-    fn handle(&mut self, key: KeyEvent) -> Option<Exit> {
+    pub(crate) fn handle(&mut self, key: KeyEvent) -> Option<Exit> {
         self.message = None;
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return (key.code == KeyCode::Char('c')).then_some(Exit::Quit);
@@ -171,7 +187,7 @@ impl Picker {
             KeyCode::Enter => {
                 let chosen = self.chosen();
                 if chosen.is_empty() {
-                    self.message = Some("Nothing selected: press space to select, q to quit");
+                    self.message = Some("Nothing selected: press space to select, q to quit".into());
                 } else {
                     return Some(Exit::Accept(chosen));
                 }
@@ -197,7 +213,7 @@ impl Picker {
             KeyCode::Char(' ') => {
                 if let Some(i) = self.current() {
                     match self.rows[i].locked {
-                        Some(_) => self.message = Some("That one cannot be selected"),
+                        Some(_) => self.message = Some("That one cannot be selected".into()),
                         None => self.rows[i].selected = !self.rows[i].selected,
                     }
                 }
@@ -223,6 +239,39 @@ impl Picker {
             KeyCode::Char('o') => {
                 self.reversed = !self.reversed;
                 self.refresh();
+            }
+            KeyCode::Char('f') => {
+                if let Some(idx) = self.current() {
+                    if let Some(path) = self.rows[idx].path.as_deref() {
+                        self.message = Some(match self.actions.reveal(path) {
+                            Ok(()) => "Revealed in Finder".into(),
+                            Err(e) => format!("Finder failed: {e}"),
+                        });
+                    } else {
+                        self.message = Some("No file path for this item".into());
+                    }
+                }
+            }
+            KeyCode::Char('i') => {
+                if let Some(idx) = self.current() {
+                    if let Some(path) = self.rows[idx].path.clone() {
+                        match self.actions.ignore(&path) {
+                            Ok(added) => {
+                                self.rows[idx].selected = false;
+                                self.rows[idx].locked = Some(IGNORED_REASON.to_string());
+                                self.refresh();
+                                self.message = Some(if added {
+                                    "Added to ~/.config/cmac/ignore".into()
+                                } else {
+                                    "Already in ~/.config/cmac/ignore".into()
+                                });
+                            }
+                            Err(e) => self.message = Some(format!("Ignore failed: {e}")),
+                        }
+                    } else {
+                        self.message = Some("No file path for this item".into());
+                    }
+                }
             }
             _ => {}
         }

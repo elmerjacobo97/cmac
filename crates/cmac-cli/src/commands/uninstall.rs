@@ -23,12 +23,16 @@ pub fn run_uninstall(args: UninstallArgs) -> Result<()> {
         if a.apply && a.ids.is_empty() && !a.interactive {
             bail!("--orphans --apply needs --ids: pick the items to remove from a dry run (they are not guaranteed to be unused)");
         }
-        let ignore = ignore_list(&home)?;
+        let mut ignore = ignore_list(&home)?;
         let mut plan = with_progress(a.json, |p| plan_orphans(&StdFileSystem, &MacAppInspector, &home, ids, p))?;
         ignore.filter(&mut plan);
         let detail = |_: &PlanItem| "No installed app claims it. A tool or an app elsewhere may still use it.".to_string();
-        if a.interactive && !pick_items("Select orphaned data to remove", &mut plan, None, detail)? {
-            return Ok(());
+        if a.interactive {
+            if !pick_items("Select orphaned data to remove", &mut plan, None, detail)? {
+                return Ok(());
+            }
+            ignore = ignore_list(&home)?;
+            ignore.filter(&mut plan);
         }
         run_flow(
             "orphans",

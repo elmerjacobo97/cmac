@@ -1,6 +1,6 @@
 //! `cmac clean`.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use cmac_api::CleanOutput;
 use cmac_core::app::{Guarded, Selection, apply_clean, plan_clean};
 use cmac_core::rules::CATALOG;
@@ -14,26 +14,34 @@ use super::*;
 
 pub fn run_clean(args: CleanArgs) -> Result<()> {
     let home = home()?;
-    let mut projects = Vec::new();
-    for p in &args.projects {
-        projects.push(std::fs::canonicalize(p).with_context(|| format!("invalid path: {}", p.display()))?);
-    }
+    let config = load_config(&home)?;
+    let (projects, missing_projects) = resolve_project_roots(&args.projects, &config)?;
     let a = &args.run;
     let sel = Selection {
         categories: args.categories.clone(),
+        exclude_categories: config.exclude_categories,
         every_risk: a.interactive,
         ids: (!a.ids.is_empty()).then(|| a.ids.clone()),
         projects: projects.clone(),
-        older_than_days: args.older_than_days,
+        older_than_days: args.older_than_days.or(config.older_than_days),
         disposal: disposal(a),
         now: SystemTime::now(),
     };
-    let ignore = ignore_list(&home)?;
+    let mut ignore = ignore_list(&home)?;
     let mut plan = with_progress(a.json, |p| plan_clean(&StdFileSystem, &MacAppInspector, &home, CATALOG, &sel, p))?;
     ignore.filter(&mut plan);
+    if !a.json && !missing_projects.is_empty() {
+        for p in &missing_projects {
+            eprintln!("note: configured project folder not found (skipped): {}", p.display());
+        }
+    }
     let hint = projects.is_empty().then_some("--projects <DIR> adds node_modules, target/, ...");
-    if a.interactive && !pick_items("Select what to clean", &mut plan, hint, |i| i.category.hint.to_string())? {
-        return Ok(());
+    if a.interactive {
+        if !pick_items("Select what to clean", &mut plan, hint, |i| i.category.hint.to_string())? {
+            return Ok(());
+        }
+        ignore = ignore_list(&home)?;
+        ignore.filter(&mut plan);
     }
     run_flow(
         "clean",

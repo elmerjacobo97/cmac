@@ -15,7 +15,8 @@ use super::*;
 /// Pick tools (unless one was named), then what to remove of each, then confirm once.
 /// The screens only narrow the plans; `apply_tool` checks as always.
 pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
-    let ignore = ignore_list(&home()?)?;
+    let home_dir = home()?;
+    let mut ignore = ignore_list(&home_dir)?;
     let cancelled = || println!(" Cancelled. Nothing was changed.");
     let named: Option<&Tool> = match &args.name {
         Some(name) => Some(find_tool(&report.tools, name, args.via.map(super::tools::to_via))?),
@@ -34,6 +35,7 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
             .zip(tool_blocks(&MacAppInspector, &shown))
             .map(|(t, block)| picker::Row {
                 label: t.name.clone(),
+                path: t.paths.first().cloned(),
                 size: t.size + t.data_size,
                 date: None,
                 note: match render::tool_place(t) {
@@ -52,7 +54,10 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
                 selected: false,
             })
             .collect();
-        tool_list = Some(picker::Picker::new("Select tools to remove", rows));
+        tool_list = Some(
+            picker::Picker::new("Select tools to remove", rows)
+                .with_actions(Box::new(picker::MacActions::new(home_dir.clone()))),
+        );
     }
 
     let chosen: Vec<(&Tool, CleanPlan)> = loop {
@@ -68,6 +73,7 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
         };
         let mut plans: Vec<(&Tool, CleanPlan)> = Vec::new();
         for tool in tools {
+            ignore = ignore_list(&home_dir)?;
             let mut plan = plan_tool(&StdFileSystem, &MacAppInspector, &report.tools, tool)?;
             ignore.filter(&mut plan);
             plans.push((tool, plan));
@@ -89,6 +95,7 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
                 };
                 picker::Row {
                     label: render::display_name(&i.path),
+                    path: Some(i.path.clone()),
                     size: i.size,
                     date: None,
                     note: i.category.risk.as_str().into(),
@@ -99,12 +106,17 @@ pub(super) fn pick_tools(args: &ToolsArgs, report: &ToolsReport) -> Result<()> {
                 }
             })
             .collect();
-        let mut files = picker::Picker::new("Select what to remove", rows).paths().with_back(tool_list.is_some());
+        let mut files = picker::Picker::new("Select what to remove", rows)
+            .paths()
+            .with_back(tool_list.is_some())
+            .with_actions(Box::new(picker::MacActions::new(home_dir.clone())));
         match files.run()? {
             picker::Exit::Accept(rows) => {
+                ignore = ignore_list(&home_dir)?;
                 let ids: std::collections::HashSet<String> = rows.iter().map(|&i| items[i].1.id.clone()).collect();
                 for (_, plan) in &mut plans {
                     plan.items.retain(|i| ids.contains(&i.id));
+                    ignore.filter(plan);
                 }
                 plans.retain(|(_, p)| !p.items.is_empty());
                 break plans;

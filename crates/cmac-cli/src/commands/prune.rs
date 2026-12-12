@@ -18,12 +18,14 @@ pub fn run_prune(args: PruneArgs) -> Result<()> {
         bail!("prune never uses the Trash, so --permanent does not apply");
     }
     let home = home()?;
-    let ignore = ignore_list(&home)?;
+    let mut ignore = ignore_list(&home)?;
     let mut plan = busy(a.json, "Asking each program", || plan_prune(&MacMaintenance, &home, &ignore));
     if a.interactive {
-        if !pick(&mut plan)? {
+        if !pick(&mut plan, &home)? {
             return Ok(());
         }
+        ignore = ignore_list(&home)?;
+        ignore.filter(&mut plan);
     } else if a.apply || !a.ids.is_empty() {
         select_tasks(&mut plan, &a.ids)?;
     }
@@ -50,7 +52,7 @@ fn command_of(id: &str) -> Option<String> {
 }
 
 /// Narrows the plan on screen. `false` when cancelled or there is nothing to pick.
-fn pick(plan: &mut CleanPlan) -> Result<bool> {
+fn pick(plan: &mut CleanPlan, home: &std::path::Path) -> Result<bool> {
     if plan.items.is_empty() {
         render::prune_plan(plan);
         return Ok(false);
@@ -66,6 +68,7 @@ fn pick(plan: &mut CleanPlan) -> Result<bool> {
             };
             picker::Row {
                 label: i.category.name.into(),
+                path: (i.path != std::path::Path::new("/")).then(|| i.path.clone()),
                 size: i.size,
                 date: None,
                 note: i.category.risk.as_str().into(),
@@ -76,7 +79,10 @@ fn pick(plan: &mut CleanPlan) -> Result<bool> {
             }
         })
         .collect();
-    let picker::Exit::Accept(chosen) = picker::Picker::new("Select what to prune", rows).run()? else {
+    let picker::Exit::Accept(chosen) = picker::Picker::new("Select what to prune", rows)
+        .with_actions(Box::new(picker::MacActions::new(home.to_path_buf())))
+        .run()?
+    else {
         println!(" Cancelled. Nothing was changed.");
         return Ok(false);
     };

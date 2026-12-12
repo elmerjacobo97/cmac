@@ -6,11 +6,13 @@ use std::path::PathBuf;
 #[command(name = "cmac", version, about = "Analyze and clean up disk space on your Mac from the terminal")]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Open the interactive terminal dashboard (default when run with no subcommand in a terminal)
+    Ui(UiArgs),
     /// Show what takes up the most space (read-only)
     Scan(ScanArgs),
     /// Summarize reclaimable space by known category, with a risk level (read-only)
@@ -19,7 +21,7 @@ pub enum Command {
     Status(StatusArgs),
     /// Plan what to clean and, with --apply, move it to the Trash
     Clean(CleanArgs),
-    /// Let Docker, pnpm, Homebrew and simulators clean up after themselves (dry run unless --apply)
+    /// Let Docker, language package managers, Homebrew and macOS clean up after themselves (dry run unless --apply)
     Prune(PruneArgs),
     /// List installed apps with their size and the data they keep in ~/Library (read-only)
     Apps(AppsArgs),
@@ -39,6 +41,13 @@ pub enum Command {
     Large(LargeArgs),
     /// List background launch agents/daemons and remove broken ones (dry run unless --apply)
     Agents(AgentsArgs),
+    /// Manage the never-remove list (~/.config/cmac/ignore)
+    Ignore {
+        #[command(subcommand)]
+        action: IgnoreAction,
+    },
+    /// Diagnose macOS permissions (Full Disk Access), config files and tools (read-only)
+    Doctor(DoctorArgs),
     /// Print a shell completion script (zsh, bash, fish, ...)
     Completion {
         shell: clap_complete::Shell,
@@ -47,6 +56,40 @@ pub enum Command {
     Skill {
         #[command(subcommand)]
         action: SkillAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum IgnoreAction {
+    /// List protected paths in ~/.config/cmac/ignore
+    List {
+        /// JSON output (for scripts, agents and MCP)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a path to ~/.config/cmac/ignore
+    Add {
+        /// Path to protect (absolute, relative to cwd, or ~/...)
+        path: PathBuf,
+        /// JSON output (for scripts, agents and MCP)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove matching entries from ~/.config/cmac/ignore
+    Remove {
+        /// Path to unprotect
+        path: PathBuf,
+        /// JSON output (for scripts, agents and MCP)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check whether a path is protected by ~/.config/cmac/ignore
+    Check {
+        /// Path to test
+        path: PathBuf,
+        /// JSON output (for scripts, agents and MCP)
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -69,6 +112,13 @@ pub enum SkillAction {
 pub struct PruneArgs {
     #[command(flatten)]
     pub run: ApplyArgs,
+}
+
+#[derive(Args)]
+pub struct DoctorArgs {
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
@@ -162,7 +212,7 @@ pub struct CleanArgs {
     /// Folder to search for project artifacts (node_modules, target/, ...). Repeatable
     #[arg(long = "projects", value_name = "DIR")]
     pub projects: Vec<PathBuf>,
-    /// Only items not modified for this many days: Downloads (default 30), and project folders unchanged that long
+    /// Only items not modified for this many days (applies to every category and project folder; Downloads defaults to 30)
     #[arg(long, value_name = "DAYS")]
     pub older_than_days: Option<u64>,
     #[command(flatten)]
@@ -272,8 +322,24 @@ pub struct DupesArgs {
     /// Ignore files smaller than this
     #[arg(long, value_name = "SIZE", default_value = "1MB")]
     pub min_size: Size,
+    /// Which duplicate to keep (default: outside Downloads/Trash, then oldest)
+    #[arg(long, value_enum)]
+    pub keep: Option<DupeKeep>,
+    /// Prefer a duplicate inside this searched folder
+    #[arg(long, value_name = "DIR")]
+    pub prefer: Option<PathBuf>,
+    /// Replace duplicate files with APFS clones while keeping both paths (use with --apply)
+    #[arg(long, conflicts_with = "permanent")]
+    pub clone: bool,
     #[command(flatten)]
     pub run: ApplyArgs,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum DupeKeep {
+    Oldest,
+    Newest,
+    Shortest,
 }
 
 #[derive(Args)]
@@ -301,6 +367,13 @@ pub struct LargeArgs {
     pub top: usize,
     #[command(flatten)]
     pub run: ApplyArgs,
+}
+
+#[derive(Args, Default)]
+pub struct UiArgs {
+    /// Folder to search for project artifacts (node_modules, target/, ...). Repeatable.
+    #[arg(long = "projects", value_name = "DIR")]
+    pub projects: Vec<PathBuf>,
 }
 
 #[derive(Args)]
@@ -365,5 +438,32 @@ mod tests {
         assert!(parses("cmac completion zsh"));
         assert!(!parses("cmac completion tcsh"));
         assert!(!parses("cmac completion"));
+    }
+
+    #[test]
+    fn dupes_flags_parse_and_clone_conflicts_with_permanent() {
+        assert!(parses("cmac dupes . --keep oldest"));
+        assert!(parses("cmac dupes . --keep newest"));
+        assert!(parses("cmac dupes . --keep shortest"));
+        assert!(parses("cmac dupes . --prefer ./sub"));
+        assert!(parses("cmac dupes . --clone"));
+        assert!(parses("cmac dupes . --clone --apply"));
+        assert!(parses("cmac dupes . --clone -i"));
+        assert!(!parses("cmac dupes . --clone --permanent --apply"));
+    }
+
+    #[test]
+    fn ignore_subcommands_parse() {
+        assert!(parses("cmac ignore list"));
+        assert!(parses("cmac ignore list --json"));
+        assert!(parses("cmac ignore add ~/Downloads/keep"));
+        assert!(parses("cmac ignore remove ~/Downloads/keep --json"));
+        assert!(parses("cmac ignore check /tmp/foo"));
+        assert!(!parses("cmac ignore add"));
+        assert!(parses("cmac doctor"));
+        assert!(parses("cmac doctor --json"));
+        assert!(Cli::try_parse_from(["cmac"]).unwrap().command.is_none());
+        assert!(parses("cmac ui"));
+        assert!(parses("cmac ui --projects ."));
     }
 }

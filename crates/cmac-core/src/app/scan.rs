@@ -130,7 +130,13 @@ pub(crate) fn scan_with_cutoff(
             ctx.charge_old(&root_entry, size);
             ctx.merge_largest(vec![LargeFile { path: root_entry.path.clone(), size }]);
         }
-        Node { path: root_entry.path.clone(), kind: root_entry.kind, size, children: vec![] }
+        Node {
+            path: root_entry.path.clone(),
+            kind: root_entry.kind,
+            size,
+            modified: root_entry.modified,
+            children: vec![],
+        }
     };
 
     let mut issues = ctx.issues.into_inner().unwrap();
@@ -154,6 +160,7 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
         path: dir.path.clone(),
         kind: NodeKind::Dir,
         size: ctx.charge(dir),
+        modified: dir.modified,
         children: vec![],
     };
 
@@ -188,8 +195,11 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
             ctx.charge_old(&e, size);
             local_largest.push(LargeFile { path: e.path.clone(), size });
         }
+        if let Some(m) = e.modified {
+            node.modified = Some(node.modified.map_or(m, |cur| cur.max(m)));
+        }
         if keep_children {
-            node.children.push(Node { path: e.path, kind: e.kind, size, children: vec![] });
+            node.children.push(Node { path: e.path, kind: e.kind, size, modified: e.modified, children: vec![] });
         }
     }
 
@@ -204,6 +214,9 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
         .collect();
     for s in sub_nodes {
         node.size += s.size;
+        if let Some(m) = s.modified {
+            node.modified = Some(node.modified.map_or(m, |cur| cur.max(m)));
+        }
         if keep_children {
             node.children.push(s);
         }
@@ -322,5 +335,20 @@ mod tests {
         let (r, old) = scan_with_cutoff(&fs, Path::new("/r"), &opts, Some(day(50)), &NoProgress).unwrap();
         assert_eq!(r.total_size, 19_000);
         assert_eq!(old, 10_000);
+    }
+
+    #[test]
+    fn node_modified_propagates_newest_child_mtime_to_parent() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let day = |n: u64| UNIX_EPOCH + Duration::from_secs(n * 86_400);
+        let mut fs = FakeFileSystem::new();
+        fs.dir("/r", 0);
+        fs.dir("/r/sub", 0);
+        fs.file_modified("/r/sub/old.bin", 100, day(10));
+        fs.file_modified("/r/sub/new.bin", 100, day(40));
+
+        let r = scan(&fs, Path::new("/r"), &ScanOptions::default(), &NoProgress).unwrap();
+        assert_eq!(r.root.modified, Some(day(40)));
+        assert_eq!(r.root.children[0].modified, Some(day(40)));
     }
 }

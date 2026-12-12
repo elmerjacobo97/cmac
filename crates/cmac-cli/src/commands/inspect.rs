@@ -61,19 +61,28 @@ fn explore(root: PathBuf, same_device: bool) -> Result<()> {
     }
     let home = home()?;
     // Before the scan: a broken ignore list should stop the command at once.
-    let ignore = ignore_list(&home)?;
+    let mut ignore = ignore_list(&home)?;
     let opts = ScanOptions { depth: usize::MAX, top_files: 0, same_device, skip_paths: skip_paths() };
     let report = with_progress(false, |p| scan(&StdFileSystem, &root, &opts, p))?;
 
-    let blocked = |path: &Path| {
-        removable(path, &root, &home).err().or_else(|| ignore.protects(path).then_some("on your ignore list"))
+    let root_for_block = root.clone();
+    let home_for_block = home.clone();
+    let ignore_for_block = ignore.clone();
+    let blocked = move |path: &Path| {
+        removable(path, &root_for_block, &home_for_block)
+            .err()
+            .or_else(|| ignore_for_block.protects(path).then_some("on your ignore list"))
     };
-    let Done::Remove(marked) = Browser::new(&report.root, &blocked).run()? else {
+    let Done::Remove(marked) = Browser::new(report.root, blocked)
+        .with_actions(Box::new(crate::picker::MacActions::new(home.clone())))
+        .run()?
+    else {
         println!(" Nothing was changed.");
         render::print_issues(&report.issues);
         return Ok(());
     };
 
+    ignore = ignore_list(&home)?;
     let mut plan = plan_explore(&home, &root, &marked);
     ignore.filter(&mut plan);
     // Marked on screen: show it all and ask. Always to the Trash, so `cmac undo` works.
@@ -104,14 +113,14 @@ fn explore(root: PathBuf, same_device: bool) -> Result<()> {
 }
 
 pub fn run_stats(args: StatsArgs) -> Result<()> {
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-    let mut projects = Vec::new();
-    for p in &args.projects {
-        projects.push(
-            std::fs::canonicalize(p).with_context(|| format!("invalid path: {}", p.display()))?,
-        );
-    }
-    let opts = StatsOptions { now: SystemTime::now(), projects };
+    let home = home()?;
+    let config = load_config(&home)?;
+    let (projects, missing_projects) = resolve_project_roots(&args.projects, &config)?;
+    let opts = StatsOptions {
+        now: SystemTime::now(),
+        projects,
+        exclude_categories: config.exclude_categories,
+    };
 
     let report = if !args.json && std::io::stderr().is_terminal() {
         let spinner = render::Spinner::new();
@@ -125,7 +134,11 @@ pub fn run_stats(args: StatsArgs) -> Result<()> {
     if args.json {
         println!("{}", serde_json::to_string_pretty(&StatsOutput::from(&report))?);
     } else {
-        render::stats_report(&report, args.min_size.map_or(0, |s| s.bytes()), args.verbose);
+        let min_bytes = args.min_size.or(config.min_size).map_or(0, |s| s.bytes());
+        render::stats_report(&report, min_bytes, args.verbose);
+        for p in &missing_projects {
+            eprintln!("note: configured project folder not found (skipped): {}", p.display());
+        }
     }
     Ok(())
 }

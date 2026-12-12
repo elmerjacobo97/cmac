@@ -6,13 +6,17 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::volumes_of;
+use crate::volumes::{available_capacity, volumes_of};
 
 pub struct MacSystem;
 
 impl SystemInspector for MacSystem {
     fn disk(&self, path: &Path) -> Option<Disk> {
-        volumes_of(&[path]).first().map(|v| Disk { total: v.total_bytes, free: v.free_bytes })
+        volumes_of(&[path]).first().map(|v| Disk {
+            total: v.total_bytes,
+            free: v.free_bytes,
+            available: available_capacity(path),
+        })
     }
 
     fn memory(&self) -> Option<Memory> {
