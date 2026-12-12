@@ -7,10 +7,11 @@ use super::*;
 
 pub fn scan_report(r: &ScanReport, top: usize, show_empty: bool) {
     println!(
-        "\n {}  {}  {}",
+        "\n {}  {}  ({} files, {} folders)",
         r.root.path.display(),
         Size(r.total_size),
-        format!("({} files, {} folders)", r.files, r.dirs)
+        r.files,
+        r.dirs
     );
     println!();
 

@@ -199,7 +199,7 @@ pub(super) fn collect_children(
                 continue;
             }
             if let Some(cutoff) = cutoff
-                && !newest_mtime(fs, &child).is_some_and(|m| m < cutoff)
+                && newest_mtime(fs, &child).is_none_or(|m| m >= cutoff)
             {
                 continue;
             }

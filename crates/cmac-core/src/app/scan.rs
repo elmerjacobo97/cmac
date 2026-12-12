@@ -194,7 +194,7 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
     }
 
     // Only this directory's N largest files can make the global top.
-    local_largest.sort_by(|a, b| b.size.cmp(&a.size));
+    local_largest.sort_by_key(|a| std::cmp::Reverse(a.size));
     local_largest.truncate(ctx.top_files);
     ctx.merge_largest(local_largest);
 

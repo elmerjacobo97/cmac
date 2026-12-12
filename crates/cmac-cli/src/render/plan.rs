@@ -26,7 +26,7 @@ pub fn clean_plan(plan: &CleanPlan, verbose: bool) {
                 None => per.push((i.category, 1, i.size)),
             }
         }
-        per.sort_by(|a, b| b.2.cmp(&a.2));
+        per.sort_by_key(|a| std::cmp::Reverse(a.2));
         let mut t = table();
         t.set_header(vec![
             header("SIZE", CellAlignment::Right),
