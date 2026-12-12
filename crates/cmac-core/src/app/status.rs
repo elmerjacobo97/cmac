@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::app::stats::{StatsOptions, stats};
+use crate::app::stats::{StatsOptions, stats_matching};
 use crate::domain::{CleanPolicy, Risk, StatusReport};
 use crate::ports::{FileSystem, ProgressSink, SystemInspector};
 use crate::rules::Rule;
@@ -20,7 +20,14 @@ pub fn status(
     // Probed before the disk walk, which would show up as load.
     let load = system.load();
     let processes = system.processes(BUSIEST);
-    let sizes = stats(fs, home, rules, opts, progress);
+    let sizes = stats_matching(
+        fs,
+        home,
+        rules,
+        opts,
+        |r| (r.category.risk == Risk::Safe && r.clean != CleanPolicy::Never) || r.category.id == "trash",
+        progress,
+    );
     let safe_bytes = sizes
         .categories
         .iter()
@@ -65,5 +72,37 @@ mod tests {
         let r = status(&fs, &FakeSystemInspector, Path::new("/u"), CATALOG, &opts, &NoProgress);
         assert_eq!((r.safe_bytes, r.trash_bytes), (300, Some(40)));
         assert!(r.disk.is_none() && r.battery.is_none());
+    }
+
+    #[test]
+    fn skips_non_safe_categories_except_trash() {
+        use std::path::PathBuf;
+        use std::sync::Mutex;
+
+        struct SeenDirs(Mutex<Vec<PathBuf>>);
+        impl ProgressSink for SeenDirs {
+            fn on_dir_scanned(&self, _: u64, current: &Path) {
+                self.0.lock().unwrap().push(current.to_path_buf());
+            }
+        }
+
+        let mut fs = FakeFileSystem::new();
+        for dir in ["/u", "/u/.npm", "/u/Downloads", "/u/.ollama", "/u/.ollama/models", "/u/.Trash"] {
+            fs.dir(dir, 0);
+        }
+        fs.file("/u/.npm/pkg.tgz", 500);
+        fs.file("/u/Downloads/movie.mkv", 9_000);
+        fs.file("/u/.ollama/models/weights.bin", 50_000);
+        fs.file("/u/.Trash/old", 100);
+
+        let seen = SeenDirs(Mutex::new(Vec::new()));
+        let opts = StatsOptions { now: SystemTime::UNIX_EPOCH, projects: Vec::new() };
+        let r = status(&fs, &FakeSystemInspector, Path::new("/u"), CATALOG, &opts, &seen);
+        assert_eq!((r.safe_bytes, r.trash_bytes), (500, Some(100)));
+
+        let visited = seen.0.into_inner().unwrap();
+        assert!(visited.contains(&PathBuf::from("/u/.npm")));
+        assert!(visited.contains(&PathBuf::from("/u/.Trash")));
+        assert!(!visited.iter().any(|p| p.starts_with("/u/Downloads") || p.starts_with("/u/.ollama")));
     }
 }

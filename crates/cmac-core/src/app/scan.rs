@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
@@ -40,12 +41,14 @@ struct Ctx<'a> {
     top_files: usize,
     same_device: bool,
     skip_paths: &'a [PathBuf],
+    old_cutoff: Option<SystemTime>,
     root_dev: Option<u64>,
     seen_links: Mutex<HashSet<FileId>>,
     issues: Mutex<Vec<ScanIssue>>,
     largest: Mutex<Vec<LargeFile>>,
     files: AtomicU64,
     dirs: AtomicU64,
+    old_bytes: AtomicU64,
 }
 
 impl Ctx<'_> {
@@ -58,6 +61,14 @@ impl Ctx<'_> {
             return 0;
         }
         e.disk_size
+    }
+
+    fn charge_old(&self, e: &FsEntry, charged_size: u64) {
+        if let Some(cutoff) = self.old_cutoff
+            && e.modified.is_some_and(|m| m < cutoff)
+        {
+            self.old_bytes.fetch_add(charged_size, Ordering::Relaxed);
+        }
     }
 
     fn merge_largest(&self, mut local: Vec<LargeFile>) {
@@ -78,6 +89,17 @@ pub fn scan(
     opts: &ScanOptions,
     progress: &dyn ProgressSink,
 ) -> Result<ScanReport, ScanError> {
+    scan_with_cutoff(fs, root, opts, None, progress).map(|(report, _)| report)
+}
+
+/// Like [`scan`], also summing regular-file bytes modified strictly before `old_cutoff`.
+pub(crate) fn scan_with_cutoff(
+    fs: &dyn FileSystem,
+    root: &Path,
+    opts: &ScanOptions,
+    old_cutoff: Option<SystemTime>,
+    progress: &dyn ProgressSink,
+) -> Result<(ScanReport, u64), ScanError> {
     let root_entry = fs.stat(root).map_err(|source| ScanError::Root {
         path: root.display().to_string(),
         source,
@@ -89,12 +111,14 @@ pub fn scan(
         top_files: opts.top_files,
         same_device: opts.same_device,
         skip_paths: &opts.skip_paths,
+        old_cutoff,
         root_dev: root_entry.id.map(|i| i.dev),
         seen_links: Mutex::default(),
         issues: Mutex::default(),
         largest: Mutex::default(),
         files: AtomicU64::new(0),
         dirs: AtomicU64::new(0),
+        old_bytes: AtomicU64::new(0),
     };
 
     let node = if root_entry.kind == NodeKind::Dir {
@@ -103,6 +127,7 @@ pub fn scan(
         ctx.files.fetch_add(1, Ordering::Relaxed);
         let size = ctx.charge(&root_entry);
         if root_entry.kind == NodeKind::File {
+            ctx.charge_old(&root_entry, size);
             ctx.merge_largest(vec![LargeFile { path: root_entry.path.clone(), size }]);
         }
         Node { path: root_entry.path.clone(), kind: root_entry.kind, size, children: vec![] }
@@ -110,14 +135,15 @@ pub fn scan(
 
     let mut issues = ctx.issues.into_inner().unwrap();
     issues.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(ScanReport {
+    let report = ScanReport {
         total_size: node.size,
         root: node,
         files: ctx.files.into_inner(),
         dirs: ctx.dirs.into_inner(),
         largest_files: ctx.largest.into_inner().unwrap(),
         issues,
-    })
+    };
+    Ok((report, ctx.old_bytes.into_inner()))
 }
 
 fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
@@ -159,6 +185,7 @@ fn scan_dir(ctx: &Ctx<'_>, dir: &FsEntry, depth_left: usize) -> Node {
         let size = ctx.charge(&e);
         node.size += size;
         if e.kind == NodeKind::File {
+            ctx.charge_old(&e, size);
             local_largest.push(LargeFile { path: e.path.clone(), size });
         }
         if keep_children {
@@ -275,5 +302,25 @@ mod tests {
     fn missing_root_is_an_error() {
         let fs = FakeFileSystem::new();
         assert!(scan(&fs, Path::new("/nope"), &ScanOptions::default(), &NoProgress).is_err());
+    }
+
+    #[test]
+    fn scan_with_cutoff_sums_old_files_respecting_skip_paths() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let day = |n: u64| UNIX_EPOCH + Duration::from_secs(n * 86_400);
+        let mut fs = FakeFileSystem::new();
+        fs.dir("/r", 0);
+        fs.file_modified("/r/old.bin", 3_000, day(10));
+        fs.file_modified("/r/exact.bin", 4_000, day(50));
+        fs.file_modified("/r/new.bin", 5_000, day(80));
+        fs.dir("/r/sub", 0);
+        fs.file_modified("/r/sub/older.bin", 7_000, day(20));
+        fs.dir("/r/skip", 0);
+        fs.file_modified("/r/skip/ignored.bin", 9_000, day(5));
+
+        let opts = ScanOptions { depth: 0, top_files: 0, skip_paths: vec!["/r/skip".into()], ..Default::default() };
+        let (r, old) = scan_with_cutoff(&fs, Path::new("/r"), &opts, Some(day(50)), &NoProgress).unwrap();
+        assert_eq!(r.total_size, 19_000);
+        assert_eq!(old, 10_000);
     }
 }

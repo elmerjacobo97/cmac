@@ -1,11 +1,12 @@
 use super::projects::find_artifacts;
-use super::scan::{ScanOptions, scan};
-use crate::domain::{Category, CategoryStat, NodeKind, PathStat, ScanIssue, StatsReport};
+use super::scan::{ScanOptions, scan_with_cutoff};
+use crate::domain::{Category, CategoryStat, NodeKind, PathStat, ScanIssue, ScanReport, StatsReport};
 use crate::ports::{FileSystem, ProgressSink};
 use crate::rules::Rule;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 #[derive(Debug, Clone)]
@@ -20,8 +21,29 @@ pub struct StatsOptions {
 struct Loc {
     rule: usize,
     path: PathBuf,
+    is_dir: bool,
     size: u64,
     files: u64,
+    old_bytes: u64,
+}
+
+struct Target {
+    rule: usize,
+    path: PathBuf,
+    is_dir: bool,
+}
+
+/// Accumulates directory progress monotonically across parallel `scan` calls.
+struct TotalProgress<'a> {
+    inner: &'a dyn ProgressSink,
+    dirs: AtomicU64,
+}
+
+impl ProgressSink for TotalProgress<'_> {
+    fn on_dir_scanned(&self, _: u64, current: &Path) {
+        let n = self.dirs.fetch_add(1, Ordering::Relaxed) + 1;
+        self.inner.on_dir_scanned(n, current);
+    }
 }
 
 pub fn stats(
@@ -31,31 +53,87 @@ pub fn stats(
     opts: &StatsOptions,
     progress: &dyn ProgressSink,
 ) -> StatsReport {
-    let mut issues: Vec<ScanIssue> = Vec::new();
-    let leaf = ScanOptions { depth: 0, top_files: 0, ..Default::default() };
+    stats_matching(fs, home, rules, opts, |_| true, progress)
+}
 
-    // 1. Measure every known location that exists.
-    let mut locs: Vec<Loc> = Vec::new();
+/// Like [`stats`], measuring only rules where `include` returns true while still
+/// skipping any nested locations owned by other rules in `rules`.
+pub(crate) fn stats_matching(
+    fs: &dyn FileSystem,
+    home: &Path,
+    rules: &[Rule],
+    opts: &StatsOptions,
+    include: impl Fn(&Rule) -> bool + Sync,
+    progress: &dyn ProgressSink,
+) -> StatsReport {
+    let mut issues: Vec<ScanIssue> = Vec::new();
+    let total_progress = TotalProgress { inner: progress, dirs: AtomicU64::new(0) };
+
+    // 1. Stat every rule location so nested locations (even excluded ones) can be skipped.
+    let mut all_targets: Vec<Target> = Vec::new();
     for (i, rule) in rules.iter().enumerate() {
+        let wanted = include(rule);
         for rel in rule.locations {
             let path = home.join(rel);
             match fs.stat(&path) {
-                Ok(_) => {}
+                Ok(entry) => all_targets.push(Target { rule: i, path, is_dir: entry.kind == NodeKind::Dir }),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {
-                    issues.push(ScanIssue::from_io(path, &e));
-                    continue;
+                    if wanted {
+                        issues.push(ScanIssue::from_io(path, &e));
+                    }
                 }
-            }
-            if let Ok(r) = scan(fs, &path, &leaf, progress) {
-                issues.extend(r.issues);
-                locs.push(Loc { rule: i, path, size: r.total_size, files: r.files });
             }
         }
     }
 
-    // 2. Nested locations (Caches/Homebrew inside Caches) must not be counted twice.
-    subtract_nested(&mut locs);
+    // 2. Measure included locations in parallel, skipping nested directories owned by other rules
+    //    and accumulating `old_bytes` in the same pass.
+    let nested_dirs: Vec<&Path> = all_targets.iter().filter(|t| t.is_dir).map(|t| t.path.as_path()).collect();
+    let scan_jobs: Vec<(&Target, Vec<PathBuf>, Option<SystemTime>)> = all_targets
+        .iter()
+        .filter(|t| include(&rules[t.rule]))
+        .map(|t| {
+            let skip_paths = nested_dirs
+                .iter()
+                .filter(|p| **p != t.path && p.starts_with(&t.path))
+                .map(|p| (*p).to_path_buf())
+                .collect();
+            let cutoff = rules[t.rule].old_after_days.map(|days| {
+                opts.now.checked_sub(Duration::from_secs(days.saturating_mul(86_400))).unwrap_or(SystemTime::UNIX_EPOCH)
+            });
+            (t, skip_paths, cutoff)
+        })
+        .collect();
+
+    let measured_locs: Vec<(Loc, Vec<ScanIssue>)> = scan_jobs
+        .into_par_iter()
+        .filter_map(|(t, skip_paths, cutoff)| {
+            let loc_opts = ScanOptions { depth: 0, top_files: 0, skip_paths, ..Default::default() };
+            let (r, old) = scan_with_cutoff(fs, &t.path, &loc_opts, cutoff, &total_progress).ok()?;
+            Some((
+                Loc {
+                    rule: t.rule,
+                    path: t.path.clone(),
+                    is_dir: t.is_dir,
+                    size: r.total_size,
+                    files: r.files,
+                    old_bytes: old,
+                },
+                r.issues,
+            ))
+        })
+        .collect();
+
+    let mut locs: Vec<Loc> = Vec::with_capacity(measured_locs.len());
+    for (loc, loc_issues) in measured_locs {
+        issues.extend(loc_issues);
+        locs.push(loc);
+    }
+
+    // Nested directory targets were already excluded via `skip_paths`. Subtract any
+    // non-directory nested location (e.g. a file or symlink rule inside a directory rule).
+    subtract_nested_non_dirs(&mut locs);
 
     // 3. Group by rule.
     let mut stats: Vec<CategoryStat> = Vec::new();
@@ -64,10 +142,7 @@ pub fn stats(
         if mine.is_empty() {
             continue;
         }
-        let old_bytes = rule.old_after_days.map(|days| {
-            let cutoff = opts.now.checked_sub(Duration::from_secs(days * 86_400)).unwrap_or(SystemTime::UNIX_EPOCH);
-            mine.iter().map(|l| old_bytes(fs, &l.path, cutoff)).sum()
-        });
+        let old_bytes = rule.old_after_days.map(|_| mine.iter().map(|l| l.old_bytes).sum());
         stats.push(CategoryStat {
             category: rule.category,
             total: mine.iter().map(|l| l.size).sum(),
@@ -79,19 +154,20 @@ pub fn stats(
     }
 
     // 4. Project artifacts, only when the caller asked for them.
+    let searches: Vec<_> = opts.projects.par_iter().map(|root| find_artifacts(fs, root)).collect();
     let mut by_cat: BTreeMap<&'static str, (Category, Vec<PathBuf>)> = BTreeMap::new();
-    for root in &opts.projects {
-        let search = find_artifacts(fs, root);
+    for search in searches {
         issues.extend(search.issues);
         for f in search.found {
             by_cat.entry(f.category.id).or_insert_with(|| (f.category, Vec::new())).1.push(f.path);
         }
     }
+    let leaf = ScanOptions { depth: 0, top_files: 0, ..Default::default() };
     for (category, paths) in by_cat.into_values() {
-        let measured: Vec<(PathBuf, Option<crate::domain::ScanReport>)> = paths
+        let measured: Vec<(PathBuf, Option<ScanReport>)> = paths
             .into_par_iter()
             .map(|p| {
-                let r = scan(fs, &p, &leaf, progress).ok();
+                let r = scan_with_cutoff(fs, &p, &leaf, None, &total_progress).ok().map(|(r, _)| r);
                 (p, r)
             })
             .collect();
@@ -124,14 +200,14 @@ pub fn stats(
     StatsReport { categories: stats, issues }
 }
 
-/// For every location P, subtract the locations directly nested inside it.
-/// "Directly" matters: with A > B > C, B already includes C, so A only loses B.
-fn subtract_nested(locs: &mut [Loc]) {
+/// Subtracts non-directory rule locations nested directly inside a parent location
+/// (directories were already excluded during traversal via `skip_paths`).
+fn subtract_nested_non_dirs(locs: &mut [Loc]) {
     let paths: Vec<PathBuf> = locs.iter().map(|l| l.path.clone()).collect();
-    let sizes: Vec<(u64, u64)> = locs.iter().map(|l| (l.size, l.files)).collect();
+    let meta: Vec<(bool, u64, u64)> = locs.iter().map(|l| (l.is_dir, l.size, l.files)).collect();
     for (p, loc) in locs.iter_mut().enumerate() {
         for (c, child) in paths.iter().enumerate() {
-            if c == p || child == &paths[p] || !child.starts_with(&paths[p]) {
+            if meta[c].0 || c == p || child == &paths[p] || !child.starts_with(&paths[p]) {
                 continue;
             }
             let has_middle = paths
@@ -139,25 +215,11 @@ fn subtract_nested(locs: &mut [Loc]) {
                 .enumerate()
                 .any(|(m, mid)| m != p && m != c && mid != child && mid != &paths[p] && child.starts_with(mid) && mid.starts_with(&paths[p]));
             if !has_middle {
-                loc.size = loc.size.saturating_sub(sizes[c].0);
-                loc.files = loc.files.saturating_sub(sizes[c].1);
+                loc.size = loc.size.saturating_sub(meta[c].1);
+                loc.files = loc.files.saturating_sub(meta[c].2);
             }
         }
     }
-}
-
-/// Bytes in regular files last modified before `cutoff`. Does not follow symlinks.
-fn old_bytes(fs: &dyn FileSystem, dir: &Path, cutoff: SystemTime) -> u64 {
-    let Ok(listing) = fs.read_dir(dir) else { return 0 };
-    listing
-        .entries
-        .iter()
-        .map(|e| match e.kind {
-            NodeKind::Dir => old_bytes(fs, &e.path, cutoff),
-            NodeKind::File if e.modified.is_some_and(|m| m < cutoff) => e.disk_size,
-            _ => 0,
-        })
-        .sum()
 }
 
 #[cfg(test)]
@@ -250,5 +312,65 @@ mod tests {
         let r = run(&fs, &opts());
         let ids: Vec<_> = r.categories.iter().map(|c| c.category.id).collect();
         assert_eq!(ids, vec!["dot-cache", "npm-cache"]);
+    }
+
+    #[test]
+    fn downloads_old_bytes_counts_subdirs_and_hardlinks_once() {
+        let mut fs = FakeFileSystem::new();
+        fs.dir(HOME, 0);
+        fs.dir("/Users/me/Downloads", 0);
+        fs.dir("/Users/me/Downloads/archive", 0);
+        let day = |n: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(n * 86_400);
+        fs.file_modified("/Users/me/Downloads/archive/old.iso", 6_000, day(10));
+        fs.file_modified("/Users/me/Downloads/archive/fresh.iso", 4_000, day(95));
+        fs.hardlink("/Users/me/Downloads/dup_a", "/Users/me/Downloads/dup_b", 5_000, 1, 77);
+        let r = run(&fs, &opts());
+        let d = r.categories.iter().find(|c| c.category.id == "downloads").unwrap();
+        assert_eq!(d.total, 15_000);
+        assert_eq!(d.old_bytes, Some(6_000));
+    }
+
+    #[test]
+    fn stats_matching_skips_excluded_nested_rules_and_reports_monotonic_progress() {
+        use crate::domain::{Category, CleanPolicy};
+        use std::sync::Mutex;
+
+        struct RecordingProgress(Mutex<Vec<u64>>);
+        impl ProgressSink for RecordingProgress {
+            fn on_dir_scanned(&self, dirs_so_far: u64, _: &Path) {
+                self.0.lock().unwrap().push(dirs_so_far);
+            }
+        }
+
+        let rules = [
+            Rule {
+                category: Category { id: "safe-parent", name: "Safe", description: "", risk: Risk::Safe, hint: "" },
+                locations: &["Caches"],
+                old_after_days: None,
+                clean: CleanPolicy::Contents,
+            },
+            Rule {
+                category: Category { id: "review-child", name: "Review", description: "", risk: Risk::Review, hint: "" },
+                locations: &["Caches/KeepMe"],
+                old_after_days: None,
+                clean: CleanPolicy::Never,
+            },
+        ];
+
+        let mut fs = FakeFileSystem::new();
+        fs.dir(HOME, 0);
+        fs.dir("/Users/me/Caches", 0);
+        fs.dir("/Users/me/Caches/sub", 0);
+        fs.file("/Users/me/Caches/sub/a.bin", 2_500);
+        fs.dir("/Users/me/Caches/KeepMe", 0);
+        fs.file("/Users/me/Caches/KeepMe/secret.bin", 9_000);
+
+        let progress = RecordingProgress(Mutex::new(Vec::new()));
+        let r = stats_matching(&fs, Path::new(HOME), &rules, &opts(), |r| r.category.risk == Risk::Safe, &progress);
+        assert_eq!(total(&r, "safe-parent"), Some(2_500));
+        assert_eq!(total(&r, "review-child"), None);
+
+        let counts = progress.0.into_inner().unwrap();
+        assert_eq!(counts, (1..=counts.len() as u64).collect::<Vec<_>>());
     }
 }
