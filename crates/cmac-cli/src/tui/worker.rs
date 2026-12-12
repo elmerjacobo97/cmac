@@ -3,7 +3,7 @@
 use cmac_core::app::{
     Config, Guarded, IgnoreList, ScanOptions, Selection, StatsOptions, UndoOptions, apply_clean,
     apply_explore, apply_tool, apply_undo, apply_uninstall, list_apps, list_tools, plan_clean,
-    plan_tool, plan_undo, plan_uninstall, record_history, scan, status, tool_blocks,
+    plan_tool, plan_undo, plan_uninstall, record_history, rotate_history, scan, status, tool_blocks,
     uninstall_blocks,
 };
 use cmac_core::domain::{
@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Instant, SystemTime};
 
-use crate::commands::{ignore_list, resolve_project_roots, run_doctor_report};
+use crate::commands::{ignore_list, load_config, resolve_project_roots, run_doctor_report};
 
 use super::Tab;
 use super::modal::PendingAction;
@@ -362,7 +362,13 @@ fn apply_with_guard(home: &Path, f: impl FnOnce(&IgnoreList) -> anyhow::Result<S
 
 fn record(command: &str, home: &Path, report: &CleanReport) {
     let log = FileHistory::in_home(home);
-    let _ = record_history(&log, command, report, SystemTime::now());
+    let now = SystemTime::now();
+    if record_history(&log, command, report, now).is_ok()
+        && let Ok(cfg) = load_config(home)
+        && (cfg.history_max_days.is_some() || cfg.history_max_runs.is_some())
+    {
+        let _ = rotate_history(&log, cfg.history_max_days, cfg.history_max_runs, now);
+    }
 }
 
 fn summarize_clean(verb: &str, report: &CleanReport) -> String {

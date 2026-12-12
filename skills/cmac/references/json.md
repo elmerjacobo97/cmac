@@ -49,7 +49,11 @@ Refusals exit with a non-zero status and a one-line message on stderr starting w
 
 ## `history --json`
 
-`runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded.
+`runs[]` (newest first): `at_unix`, `command` (`clean`, `uninstall`, `orphans`, `installer`, `dupes`, `large`, `agents`, `prune`, `tools`, `scan`), `mode` (`trash` or `permanent`), `done_bytes`, `items[]` with `path`, `category`, `bytes`, `status` (`done` or `failed`) and `message`. `unreadable` counts log records that could not be parsed. Skipped items are not recorded. Supports `--command <CMD>` (repeatable) and `--since <WHEN>` (`7d`, `24h`, `2w`, `YYYY-MM-DD`).
+
+## `history prune --json`
+
+`command` (`"history-prune"`), `mode` (`"dry_run"` or `"applied"`), `total_runs`, `total_entries`, `keep_runs`, `keep_entries`, `remove_runs`, `remove_entries`, `unreadable_dropped`, and `changed`. Uses `--older-than-days` / `--keep` (falling back to `history_max_days` / `history_max_runs` in `config.toml`). `--apply --json` requires `--yes`.
 
 ## `undo --json`
 

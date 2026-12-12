@@ -2,7 +2,7 @@
 
 use anyhow::{Result, bail};
 use cmac_api::{CleanOutput, VolumeDto};
-use cmac_core::app::record_history;
+use cmac_core::app::{record_history, rotate_history};
 use cmac_core::domain::{CleanPlan, CleanReport, Disposal, Size};
 use cmac_core::rules::prune::task_for;
 use cmac_core::rules::tools::PACKAGE;
@@ -117,9 +117,16 @@ pub(super) fn run_flow(
         })
         .collect();
     // The items are already gone: a history that cannot be written is a warning, not a failure.
-    let log = FileHistory::in_home(&home()?);
-    if let Err(e) = record_history(&log, command, &report, SystemTime::now()) {
+    let home = home()?;
+    let log = FileHistory::in_home(&home);
+    let now = SystemTime::now();
+    if let Err(e) = record_history(&log, command, &report, now) {
         eprintln!("warning: could not write the history to {}: {e}", log.path().display());
+    } else if let Ok(cfg) = load_config(&home)
+        && (cfg.history_max_days.is_some() || cfg.history_max_runs.is_some())
+        && let Err(e) = rotate_history(&log, cfg.history_max_days, cfg.history_max_runs, now)
+    {
+        eprintln!("warning: could not rotate the history at {}: {e}", log.path().display());
     }
     if a.json {
         let mut out = output(Some(&report));

@@ -13,6 +13,8 @@ pub struct Config {
     pub min_size: Option<Size>,
     pub older_than_days: Option<u64>,
     pub exclude_categories: Vec<String>,
+    pub history_max_days: Option<u64>,
+    pub history_max_runs: Option<usize>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -81,6 +83,8 @@ impl Config {
                 "min_size" => "min_size",
                 "older_than_days" => "older_than_days",
                 "exclude_categories" => "exclude_categories",
+                "history_max_days" => "history_max_days",
+                "history_max_runs" => "history_max_runs",
                 _ => return Err(err("unknown setting")),
             };
             if !seen_keys.insert(canonical) {
@@ -99,6 +103,26 @@ impl Config {
                     }
                     let days: u64 = val.parse().map_err(|_| err("invalid number of days"))?;
                     config.older_than_days = Some(days);
+                }
+                "history_max_days" => {
+                    if val.is_empty() || !val.chars().all(|c| c.is_ascii_digit()) {
+                        return Err(err("expected a positive integer"));
+                    }
+                    let days: u64 = val.parse().map_err(|_| err("invalid number of days"))?;
+                    if days == 0 {
+                        return Err(err("must be at least 1"));
+                    }
+                    config.history_max_days = Some(days);
+                }
+                "history_max_runs" => {
+                    if val.is_empty() || !val.chars().all(|c| c.is_ascii_digit()) {
+                        return Err(err("expected a positive integer"));
+                    }
+                    let runs: usize = val.parse().map_err(|_| err("invalid number of runs"))?;
+                    if runs == 0 {
+                        return Err(err("must be at least 1"));
+                    }
+                    config.history_max_runs = Some(runs);
                 }
                 "projects" | "exclude_categories" => {
                     let Some(rest) = val.strip_prefix('[') else {
@@ -333,6 +357,8 @@ projects = [
 min_size = \"100MB\" # inline comment
 older_than_days = 30
 exclude_categories = [\"jetbrains-cache\", \"project-node-modules\"]
+history_max_days = 90
+history_max_runs = 100
 ";
         let cfg = parse(text).unwrap();
         assert_eq!(
@@ -348,6 +374,8 @@ exclude_categories = [\"jetbrains-cache\", \"project-node-modules\"]
             cfg.exclude_categories,
             vec!["jetbrains-cache".to_string(), "project-node-modules".to_string()]
         );
+        assert_eq!(cfg.history_max_days, Some(90));
+        assert_eq!(cfg.history_max_runs, Some(100));
     }
 
     #[test]
@@ -374,6 +402,10 @@ exclude_categories = [\"jetbrains-cache\", \"project-node-modules\"]
             ("projects = [\n  \"~/a\"", 1),
             ("min_size = \"100MB", 1),
             ("projects = \"~/Projects\"", 1),
+            ("history_max_days = 0", 1),
+            ("history_max_runs = 0", 1),
+            ("history_max_days = -1", 1),
+            ("history_max_runs = 10\nhistory_max_runs = 20", 2),
         ];
         for (text, expected_line) in cases {
             let err = parse(text).unwrap_err();

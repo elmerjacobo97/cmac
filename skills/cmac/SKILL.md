@@ -41,7 +41,7 @@ Check it is installed with `cmac --version`. If not: `brew install elmerjacobo97
 | What can package managers, Homebrew or macOS clean up? | `cmac prune --json` (sizes are estimates, 0 = unknown, and overlap) |
 | What would removing a tool take? | `cmac tools <name> --json` (if installed twice, add `--via`, or give `paths[0]` instead of the name) |
 | Old installers (.dmg, .pkg)? | `cmac installer --json` |
-| What did cmac remove before? | `cmac history --json` |
+| What did cmac remove before? | `cmac history --json` (`--command clean`, `--since 7d` or `YYYY-MM-DD`; `cmac history prune --older-than-days 90 --json` to preview log pruning) |
 | What can be put back from the Trash? | `cmac undo --json` (`--runs 3` for older cleanups) |
 | Are Full Disk Access, config and tools healthy? | `cmac doctor --json` |
 | Which paths are protected in `~/.config/cmac/ignore`? | `cmac ignore list --json`, `cmac ignore check <path> --json` |

@@ -29,7 +29,7 @@ pub enum Command {
     Tools(ToolsArgs),
     /// Remove an app together with its files in ~/Library (dry run unless --apply)
     Uninstall(UninstallArgs),
-    /// Show what cmac has removed (read-only)
+    /// Show or prune what cmac has removed
     History(HistoryArgs),
     /// Put back what cmac moved to the Trash (dry run unless --apply)
     Undo(UndoArgs),
@@ -130,15 +130,48 @@ pub struct StatusArgs {
 
 #[derive(Args)]
 pub struct HistoryArgs {
+    #[command(subcommand)]
+    pub action: Option<HistoryAction>,
     /// Number of runs to show, newest first
     #[arg(short = 'n', long, default_value_t = 10)]
     pub limit: usize,
+    /// Only show runs from this command (e.g. clean, dupes, uninstall). Repeatable
+    #[arg(long = "command", value_name = "CMD")]
+    pub commands: Vec<String>,
+    /// Only show runs since this time (e.g. 7d, 24h, 2w, or YYYY-MM-DD)
+    #[arg(long, value_name = "WHEN")]
+    pub since: Option<String>,
     /// JSON output (for scripts, agents and MCP)
     #[arg(long)]
     pub json: bool,
     /// List every item of each run instead of the first 5
     #[arg(short, long)]
     pub verbose: bool,
+}
+
+#[derive(Subcommand)]
+pub enum HistoryAction {
+    /// Remove old runs or unreadable lines from the history log (dry run unless --apply)
+    Prune(HistoryPruneArgs),
+}
+
+#[derive(Args)]
+pub struct HistoryPruneArgs {
+    /// Drop runs older than this many days
+    #[arg(long, value_name = "DAYS")]
+    pub older_than_days: Option<u64>,
+    /// Keep at most this many recent runs
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    pub keep: Option<u32>,
+    /// Actually rewrite history.jsonl. Without it, nothing is touched (dry run)
+    #[arg(long)]
+    pub apply: bool,
+    /// Do not ask for confirmation (required when not running in a terminal or with --json)
+    #[arg(short, long)]
+    pub yes: bool,
+    /// JSON output (for scripts, agents and MCP)
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
@@ -465,5 +498,16 @@ mod tests {
         assert!(Cli::try_parse_from(["cmac"]).unwrap().command.is_none());
         assert!(parses("cmac ui"));
         assert!(parses("cmac ui --projects ."));
+    }
+
+    #[test]
+    fn history_filters_and_prune_subcommand_parse() {
+        assert!(parses("cmac history"));
+        assert!(parses("cmac history --command clean --command dupes --since 7d -n 5 --json"));
+        assert!(parses("cmac history --since 2026-01-01 -v"));
+        assert!(parses("cmac history prune"));
+        assert!(parses("cmac history prune --older-than-days 90 --keep 50"));
+        assert!(parses("cmac history prune --older-than-days 30 --apply --yes --json"));
+        assert!(!parses("cmac history prune --keep 0"));
     }
 }

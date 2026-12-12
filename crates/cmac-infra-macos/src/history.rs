@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-/// One JSON object per line, appended; never rewritten.
+/// One JSON object per line. Appended on normal runs; atomically rewritten on prune/rotation.
 pub struct FileHistory {
     path: PathBuf,
 }
@@ -46,6 +46,35 @@ impl HistoryLog for FileHistory {
             }
         }
         Ok(read)
+    }
+
+    fn replace(&self, entries: &[HistoryEntry]) -> io::Result<()> {
+        match fs::symlink_metadata(&self.path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() && fs::metadata(&self.path).is_err() {
+                    return Err(io::Error::other("refusing to overwrite a broken symlink"));
+                }
+                if meta.is_dir() {
+                    return Err(io::Error::other("history path is a directory"));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                if entries.is_empty() {
+                    return Ok(());
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        let parent = self.path.parent().ok_or_else(|| io::Error::other("history path has no parent"))?;
+        fs::create_dir_all(parent)?;
+        let text: String = entries.iter().map(|e| format!("{}\n", encode(e))).collect();
+        let tmp = parent.join(format!(".history.jsonl.tmp.{}", std::process::id()));
+        fs::write(&tmp, text.as_bytes())?;
+        if let Err(e) = fs::rename(&tmp, &self.path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        Ok(())
     }
 }
 
@@ -127,5 +156,29 @@ mod tests {
         let read = log.read().unwrap();
         assert_eq!(read.entries, vec![entry("/a \"quoted\"\nname", None), entry("/b", Some("denied"))]);
         assert_eq!(read.unreadable, 1);
+    }
+
+    #[test]
+    fn replace_rewrites_atomically_and_rejects_broken_symlink() {
+        let home = tempfile::tempdir().unwrap();
+        let log = FileHistory::in_home(home.path());
+
+        // Empty replace on non-existent file does not create it.
+        log.replace(&[]).unwrap();
+        assert!(!log.path().exists());
+
+        log.append(&[entry("/a", None), entry("/b", None)]).unwrap();
+        OpenOptions::new().append(true).open(log.path()).unwrap().write_all(b"corrupt\n").unwrap();
+        assert_eq!(log.read().unwrap().unreadable, 1);
+
+        log.replace(&[entry("/b", None)]).unwrap();
+        let read = log.read().unwrap();
+        assert_eq!(read.entries, vec![entry("/b", None)]);
+        assert_eq!(read.unreadable, 0);
+
+        // Broken symlink is rejected.
+        fs::remove_file(log.path()).unwrap();
+        std::os::unix::fs::symlink(home.path().join("missing"), log.path()).unwrap();
+        assert!(log.replace(&[entry("/c", None)]).is_err());
     }
 }

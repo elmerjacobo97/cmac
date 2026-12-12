@@ -122,6 +122,8 @@ pub trait Restorer {
 pub trait HistoryLog: Send + Sync {
     fn append(&self, entries: &[HistoryEntry]) -> io::Result<()>;
     fn read(&self) -> io::Result<HistoryRead>;
+    /// Replaces the entire log with `entries` (oldest first), atomically where supported.
+    fn replace(&self, entries: &[HistoryEntry]) -> io::Result<()>;
 }
 
 /// A file held open by a process.

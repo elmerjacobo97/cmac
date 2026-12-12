@@ -1,9 +1,11 @@
 //! Commands that only read.
 
 use anyhow::{Context, Result, bail};
-use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, ScanOutput, StatsOutput};
+use cmac_api::{AppsOutput, CleanOutput, HistoryOutput, HistoryPruneOutput, ScanOutput, StatsOutput};
 use cmac_core::app::{
-    Guarded, ScanOptions, StatsOptions, apply_explore, history, list_apps, plan_explore, removable, scan, stats,
+    Guarded, HistoryFilter, HistoryPruneOptions, ScanOptions, StatsOptions, apply_explore,
+    apply_history_prune, history_filtered, list_apps, parse_since, plan_explore, plan_history_prune,
+    removable, scan, stats,
 };
 use cmac_core::domain::App;
 use cmac_core::ports::NoProgress;
@@ -14,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::picker::{Browser, Done};
-use crate::cli::{ApplyArgs, AppSort, AppsArgs, HistoryArgs};
+use crate::cli::{ApplyArgs, AppSort, AppsArgs, HistoryAction, HistoryArgs, HistoryPruneArgs};
 use crate::cli::{ScanArgs, StatsArgs};
-use crate::render;
+use crate::{confirm, render};
 
 use super::*;
 
@@ -174,12 +176,78 @@ pub fn run_apps(args: AppsArgs) -> Result<()> {
 }
 
 pub fn run_history(args: HistoryArgs) -> Result<()> {
+    if let Some(HistoryAction::Prune(prune_args)) = args.action {
+        return run_history_prune(prune_args);
+    }
+    let now = SystemTime::now();
+    let since = match args.since.as_deref() {
+        Some(spec) => Some(parse_since(spec, now).map_err(anyhow::Error::msg)?),
+        None => None,
+    };
+    let filter = HistoryFilter { commands: args.commands, since };
     let log = FileHistory::in_home(&home()?);
-    let h = history(&log, args.limit).with_context(|| format!("cannot read {}", log.path().display()))?;
+    let h = history_filtered(&log, args.limit, &filter)
+        .with_context(|| format!("cannot read {}", log.path().display()))?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&HistoryOutput::from(&h))?);
     } else {
-        render::history(&h, args.verbose, SystemTime::now());
+        render::history(&h, args.verbose, filter.is_active(), now);
+    }
+    Ok(())
+}
+
+fn run_history_prune(args: HistoryPruneArgs) -> Result<()> {
+    let home = home()?;
+    let config = load_config(&home)?;
+    let older_than_days = args.older_than_days.or(config.history_max_days);
+    let keep_runs = args.keep.map(|n| n as usize).or(config.history_max_runs);
+    let has_policy = older_than_days.is_some() || keep_runs.is_some();
+
+    let log = FileHistory::in_home(&home);
+    let plan = plan_history_prune(
+        &log,
+        &HistoryPruneOptions { older_than_days, keep_runs, now: SystemTime::now() },
+    )
+    .with_context(|| format!("cannot read {}", log.path().display()))?;
+
+    if !args.apply {
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&HistoryPruneOutput::dry_run(&plan))?);
+        } else {
+            render::history_prune(&plan, false, has_policy);
+        }
+        return Ok(());
+    }
+
+    if !plan.has_changes() {
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&HistoryPruneOutput::applied(&plan))?);
+        } else {
+            render::history_prune(&plan, true, has_policy);
+        }
+        return Ok(());
+    }
+
+    if !args.yes {
+        if args.json {
+            bail!("--json with --apply needs --yes (a prompt would corrupt the JSON output)");
+        }
+        if !std::io::stdin().is_terminal() {
+            bail!("not running in a terminal: pass --yes to confirm non-interactively");
+        }
+        render::history_prune(&plan, false, has_policy);
+        if !confirm::yes_no("\n Rewrite the history log with these changes?") {
+            println!(" Cancelled. Nothing was changed.");
+            return Ok(());
+        }
+    }
+
+    apply_history_prune(&log, &plan)
+        .with_context(|| format!("cannot write {}", log.path().display()))?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&HistoryPruneOutput::applied(&plan))?);
+    } else {
+        render::history_prune(&plan, true, has_policy);
     }
     Ok(())
 }

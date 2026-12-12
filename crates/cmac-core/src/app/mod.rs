@@ -38,7 +38,10 @@ pub use stats::{StatsOptions, stats};
 pub use status::status;
 pub use prune::{PruneError, apply_prune, plan_prune, select_tasks};
 pub use tools::{ToolError, apply_tool, find_tool, list_tools, plan_tool, select_items, tool_blocks};
-pub use history::{history, record_history};
+pub use history::{
+    HistoryFilter, HistoryPruneOptions, HistoryPrunePlan, apply_history_prune, history,
+    history_filtered, parse_since, plan_history_prune, record_history, rotate_history,
+};
 pub use undo::{UndoError, UndoOptions, apply_undo, plan_undo};
 pub use installer::{apply_installers, plan_installers};
 pub use ignore::{

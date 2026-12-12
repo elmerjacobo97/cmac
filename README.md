@@ -134,12 +134,15 @@ projects = ["~/Projects", "/Volumes/T7SHIELD/Projects"]
 min_size = "100MB"
 older_than_days = 30
 exclude_categories = ["jetbrains-cache"]
+history_max_days = 90
+history_max_runs = 200
 ```
 
 - `projects`: default project folders for `stats`, `clean` and `ui` (currently unmounted or missing folders are skipped with a note rather than failing).
 - `min_size`: hides smaller categories in the `stats` table (`--json` remains complete).
 - `older_than_days`: default age threshold for `clean` (Downloads still defaults to 30 when unset).
 - `exclude_categories`: category ids omitted from `stats`, `status` `safe_bytes`, and implicit `clean` (passing `-c <id>` explicitly overrides it).
+- `history_max_days` / `history_max_runs`: optional retention policy (`>= 1`) applied automatically after each `--apply` and used as defaults by `cmac history prune`.
 
 ### Ignore list
 
@@ -351,7 +354,9 @@ $ cmac history
    200 MB  ~/.npm/_cacache
 ```
 
-`-n` sets how many runs to show, `--verbose` lists every item, `--json` is available.
+- `-n` sets how many runs to show, `--verbose` lists every item, `--json` is available.
+- Filter by command (`--command clean`, repeatable) or time (`--since 7d`, `24h`, `2w`, or `YYYY-MM-DD`).
+- Keep the log tidy with `cmac history prune --older-than-days 90` or `cmac history prune --keep 50` (dry run by default; add `--apply` to rewrite atomically and drop any unreadable lines). Or set `history_max_days` / `history_max_runs` in `~/.config/cmac/config.toml` for automatic rotation.
 
 ### Undo
 

@@ -266,6 +266,12 @@ fn summarize_config(cfg: &Config) -> String {
     if !cfg.exclude_categories.is_empty() {
         parts.push(format!("{} excluded category(s)", cfg.exclude_categories.len()));
     }
+    if let Some(days) = cfg.history_max_days {
+        parts.push(format!("history_max_days {days}"));
+    }
+    if let Some(runs) = cfg.history_max_runs {
+        parts.push(format!("history_max_runs {runs}"));
+    }
     if parts.is_empty() {
         "valid (no overrides set)".into()
     } else {
@@ -290,7 +296,7 @@ fn check_history(history: &dyn HistoryLog) -> DoctorCheck {
             label,
             status: CheckStatus::Warn,
             detail: format!("{} entry(s), {} unreadable line(s)", read.entries.len(), read.unreadable),
-            hint: Some("Corrupted lines in history.jsonl are ignored during undo.".into()),
+            hint: Some("Corrupted lines in history.jsonl are ignored during undo. Run `cmac history prune --apply` to compact the log.".into()),
         },
         Err(e) => DoctorCheck {
             id: "config-history".into(),

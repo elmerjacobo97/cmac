@@ -1,5 +1,6 @@
 //! `cmac history`.
 
+use cmac_core::app::HistoryPrunePlan;
 use cmac_core::domain::{Disposal, History, Size};
 use std::time::SystemTime;
 
@@ -15,10 +16,14 @@ pub(super) fn since(t: SystemTime, now: SystemTime) -> String {
     }
 }
 
-pub fn history(h: &History, verbose: bool, now: SystemTime) {
+pub fn history(h: &History, verbose: bool, filtered: bool, now: SystemTime) {
     println!();
     if h.runs.is_empty() {
-        println!(" No history yet: nothing has been removed with --apply.");
+        if filtered {
+            println!(" No history matching the given filters.");
+        } else {
+            println!(" No history yet: nothing has been removed with --apply.");
+        }
     }
     for r in &h.runs {
         let (n, size) = (r.removed(), r.removed_bytes());
@@ -43,5 +48,41 @@ pub fn history(h: &History, verbose: bool, now: SystemTime) {
     }
     if h.unreadable > 0 {
         println!(" {} unreadable records in the history file were ignored.", h.unreadable);
+    }
+}
+
+pub fn history_prune(plan: &HistoryPrunePlan, applied: bool, has_policy: bool) {
+    println!();
+    if !plan.has_changes() {
+        if !has_policy {
+            println!(
+                " Nothing to prune ({} run(s), {} entry(s)). Pass --older-than-days or --keep, or set history_max_days / history_max_runs in config.toml.",
+                plan.total_runs, plan.total_entries
+            );
+        } else {
+            println!(
+                " Nothing to prune: all {} run(s) ({} entry(s)) are within the retention policy.",
+                plan.total_runs, plan.total_entries
+            );
+        }
+        return;
+    }
+
+    let verb = if applied { "Pruned" } else { "Would prune" };
+    let mut parts = Vec::new();
+    if plan.remove_runs > 0 {
+        parts.push(format!("{} run(s) ({} entry(s))", plan.remove_runs, plan.remove_entries));
+    }
+    if plan.unreadable > 0 {
+        parts.push(format!("{} unreadable line(s)", plan.unreadable));
+    }
+    println!(
+        " {verb} {}; keeping {} run(s) ({} entry(s)).",
+        parts.join(" and "),
+        plan.keep_runs,
+        plan.keep_entries
+    );
+    if !applied {
+        println!("\n Dry run: nothing was changed. Re-run with --apply to rewrite the history log.");
     }
 }

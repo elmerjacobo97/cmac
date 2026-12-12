@@ -350,16 +350,34 @@ impl LaunchInspector for FakeLaunchInspector {
 
 /// History kept in memory.
 #[derive(Default)]
-pub struct FakeHistoryLog(Mutex<Vec<HistoryEntry>>);
+pub struct FakeHistoryLog {
+    entries: Mutex<Vec<HistoryEntry>>,
+    unreadable: Mutex<usize>,
+}
+
+impl FakeHistoryLog {
+    pub fn set_unreadable(&self, count: usize) {
+        *self.unreadable.lock().unwrap() = count;
+    }
+}
 
 impl HistoryLog for FakeHistoryLog {
     fn append(&self, entries: &[HistoryEntry]) -> io::Result<()> {
-        self.0.lock().unwrap().extend_from_slice(entries);
+        self.entries.lock().unwrap().extend_from_slice(entries);
         Ok(())
     }
 
     fn read(&self) -> io::Result<HistoryRead> {
-        Ok(HistoryRead { entries: self.0.lock().unwrap().clone(), unreadable: 0 })
+        Ok(HistoryRead {
+            entries: self.entries.lock().unwrap().clone(),
+            unreadable: *self.unreadable.lock().unwrap(),
+        })
+    }
+
+    fn replace(&self, entries: &[HistoryEntry]) -> io::Result<()> {
+        *self.entries.lock().unwrap() = entries.to_vec();
+        *self.unreadable.lock().unwrap() = 0;
+        Ok(())
     }
 }
 
