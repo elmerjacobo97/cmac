@@ -86,6 +86,7 @@ Read-only. Any field is null when it could not be read.
 |---|---|
 | `disk.total_bytes`, `free_bytes` | Total space and real free blocks reported by `df` for the volume holding the home folder |
 | `disk.available_bytes`, `purgeable_bytes` | macOS capacity for important usage (may include purgeable space); `purgeable_bytes` estimates the amount above `df` free space |
+| `volumes[]` | Additional user-visible mounted volumes (external SSDs, USB drives): `name`, `mount`, `total_bytes`, `free_bytes`, `available_bytes`, `purgeable_bytes` |
 | `memory.total_bytes`, `free_percent`, `swap_used_bytes` | As reported by macOS |
 | `cpu.load_averages`, `cores` | 1, 5 and 15 minute load |
 | `processes[]` | The busiest by CPU: `name`, `cpu_percent`, `memory_bytes` |

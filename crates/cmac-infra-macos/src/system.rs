@@ -1,12 +1,12 @@
 //! The machine, asked through the system's own commands. Nothing is changed.
 
-use cmac_core::domain::{Battery, Disk, Load, Memory, Process};
+use cmac_core::domain::{Battery, Disk, Load, Memory, Process, VolumeDisk};
 use cmac_core::ports::SystemInspector;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::volumes::{available_capacity, volumes_of};
+use crate::volumes::{available_capacity, mounted_volumes, volumes_of};
 
 pub struct MacSystem;
 
@@ -17,6 +17,25 @@ impl SystemInspector for MacSystem {
             free: v.free_bytes,
             available: available_capacity(path),
         })
+    }
+
+    fn volumes(&self) -> Vec<VolumeDisk> {
+        mounted_volumes()
+            .into_iter()
+            .map(|v| {
+                let mount = PathBuf::from(&v.mount);
+                let name = mount
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| v.mount.clone());
+                let available = available_capacity(&mount);
+                VolumeDisk {
+                    name,
+                    mount,
+                    disk: Disk { total: v.total_bytes, free: v.free_bytes, available },
+                }
+            })
+            .collect()
     }
 
     fn memory(&self) -> Option<Memory> {

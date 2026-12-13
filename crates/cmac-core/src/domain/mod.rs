@@ -22,4 +22,4 @@ pub use size::Size;
 pub use tools::{Tool, ToolsReport, Via};
 pub use history::{History, HistoryEntry, HistoryRun};
 pub use stats::{Category, CategoryStat, PathStat, Risk, StatsReport};
-pub use status::{Battery, Disk, Load, Memory, Process, StatusReport};
+pub use status::{Battery, Disk, Load, Memory, Process, StatusReport, VolumeDisk};

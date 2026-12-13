@@ -10,6 +10,7 @@ pub struct StatusOutput {
     pub schema_version: u32,
     pub command: &'static str,
     pub disk: Option<DiskDto>,
+    pub volumes: Vec<VolumeDiskDto>,
     pub memory: Option<MemoryDto>,
     pub cpu: Option<CpuDto>,
     pub processes: Vec<ProcessDto>,
@@ -22,6 +23,16 @@ pub struct StatusOutput {
 
 #[derive(Debug, Serialize)]
 pub struct DiskDto {
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub available_bytes: Option<u64>,
+    pub purgeable_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VolumeDiskDto {
+    pub name: String,
+    pub mount: String,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub available_bytes: Option<u64>,
@@ -65,6 +76,18 @@ impl StatusOutput {
                 available_bytes: d.available,
                 purgeable_bytes: d.available.map(|available| available.saturating_sub(d.free)),
             }),
+            volumes: r
+                .volumes
+                .iter()
+                .map(|v| VolumeDiskDto {
+                    name: v.name.clone(),
+                    mount: v.mount.display().to_string(),
+                    total_bytes: v.disk.total,
+                    free_bytes: v.disk.free,
+                    available_bytes: v.disk.available,
+                    purgeable_bytes: v.disk.available.map(|a| a.saturating_sub(v.disk.free)),
+                })
+                .collect(),
             memory: r.memory.map(|m| MemoryDto {
                 total_bytes: m.total,
                 free_percent: m.free_percent,
@@ -92,6 +115,7 @@ mod tests {
     fn report_with(disk: Option<Disk>) -> StatusReport {
         StatusReport {
             disk,
+            volumes: Vec::new(),
             memory: None,
             load: None,
             processes: Vec::new(),

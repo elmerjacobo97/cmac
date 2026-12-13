@@ -1,5 +1,6 @@
 //! A snapshot of the Mac. A `None` is something that could not be read.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +10,14 @@ pub struct Disk {
     pub free: u64,
     /// Capacity Foundation reports for important writes, including purgeable space.
     pub available: Option<u64>,
+}
+
+/// A user-visible mounted volume (external SSD, USB drive, secondary disk).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolumeDisk {
+    pub name: String,
+    pub mount: PathBuf,
+    pub disk: Disk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +51,8 @@ pub struct Battery {
 #[derive(Debug, Clone)]
 pub struct StatusReport {
     pub disk: Option<Disk>,
+    /// Additional user-visible mounted volumes (external drives, secondary disks).
+    pub volumes: Vec<VolumeDisk>,
     pub memory: Option<Memory>,
     pub load: Option<Load>,
     /// Busiest first.

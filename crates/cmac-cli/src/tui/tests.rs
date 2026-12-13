@@ -18,6 +18,7 @@ fn dash() -> Dashboard {
     d.status = LoadState::Ready(StatusTabState {
         report: StatusReport {
             disk: Some(Disk { total: 100_000, free: 40_000, available: Some(50_000) }),
+            volumes: Vec::new(),
             memory: Some(Memory { total: 16 * (1 << 30), free_percent: Some(50), swap_used: Some(0) }),
             load: None,
             processes: Vec::new(),

@@ -481,28 +481,61 @@ pub(crate) fn draw_status_tab(frame: &mut Frame, area: Rect, state: &LoadState<S
         LoadState::Ready(data) => {
             let mut lines = vec![Line::from("")];
             let r = &data.report;
-            let disk = r.disk.map(|d| {
-                let used = if d.total == 0 { 0.0 } else { 1.0 - d.free as f64 / d.total as f64 };
+            let format_disk = |d: cmac_core::domain::Disk| {
+                let used_bytes = d.total.saturating_sub(d.free);
+                let used = if d.total == 0 { 0.0 } else { used_bytes as f64 / d.total as f64 };
                 let bar = usage_bar(used, 16);
-                let mut text = format!("{} free (df) of {}  {bar} {:.0}% used", Size(d.free), Size(d.total), used * 100.0);
+                let mut text = format!(
+                    "{bar} {:>3.0}%   {} / {}  ({} free",
+                    used * 100.0,
+                    Size(used_bytes),
+                    Size(d.total),
+                    Size(d.free),
+                );
                 if let Some(avail) = d.available {
-                    text += &format!(" · {} available incl. purgeable", Size(avail));
+                    let purgeable = avail.saturating_sub(d.free);
+                    if purgeable > 0 {
+                        text += &format!(", +{} purgeable", Size(purgeable));
+                    }
                 }
+                text.push(')');
                 text
-            });
+            };
+            let disk = r.disk.map(format_disk);
             let memory = r.memory.map(|m| {
-                let mut text = gib(m.total);
-                if let Some(free) = m.free_percent {
-                    text += &format!(" · {free}% free");
-                }
-                if let Some(swap) = m.swap_used {
+                let mut text = if let Some(free_pct) = m.free_percent {
+                    let used_pct = 100u8.saturating_sub(free_pct);
+                    let frac = used_pct as f64 / 100.0;
+                    let used_bytes = (m.total as f64 * frac).round() as u64;
+                    let free_bytes = m.total.saturating_sub(used_bytes);
+                    let bar = usage_bar(frac, 16);
+                    format!("{bar} {:>3}%   {} / {}  ({} free)", used_pct, gib(used_bytes), gib(m.total), gib(free_bytes))
+                } else {
+                    format!("{} total", gib(m.total))
+                };
+                if let Some(swap) = m.swap_used.filter(|&s| s > 0) {
                     text += &format!(" · swap {}", gib(swap));
                 }
                 text
             });
-            let cpu = r.load.map(|l| format!("load {:.1} on {} cores", l.averages[0], l.cores));
+            let cpu = r.load.map(|l| {
+                let frac = if l.cores == 0 { 0.0 } else { l.averages[0] / l.cores as f64 };
+                let bar = usage_bar(frac, 16);
+                format!(
+                    "{bar} {:>3.0}%   {:.1} / {} cores  (load {:.1} · {:.1} · {:.1})",
+                    frac * 100.0,
+                    l.averages[0],
+                    l.cores,
+                    l.averages[0],
+                    l.averages[1],
+                    l.averages[2],
+                )
+            });
 
             lines.push(kv("Disk", &disk.unwrap_or_else(|| "unknown".into())));
+            for v in &r.volumes {
+                lines.push(kv(&v.name, &format_disk(v.disk)));
+            }
             lines.push(kv("Memory", &memory.unwrap_or_else(|| "unknown".into())));
             lines.push(kv("CPU", &cpu.unwrap_or_else(|| "unknown".into())));
             for p in &r.processes {

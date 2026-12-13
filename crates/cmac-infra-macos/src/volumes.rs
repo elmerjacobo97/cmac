@@ -22,6 +22,19 @@ pub fn volumes_of<P: AsRef<Path>>(paths: &[P]) -> Vec<Volume> {
     parse_df(&String::from_utf8_lossy(&out.stdout))
 }
 
+/// User-visible mounted volumes under `/Volumes` (external SSDs, USB drives, secondary disks).
+/// Excludes hidden system volumes such as `/Volumes/Recovery` and the root filesystem.
+pub fn mounted_volumes() -> Vec<Volume> {
+    let Ok(out) = Command::new("/bin/df").arg("-kP").output() else {
+        return Vec::new();
+    };
+    parse_df(&String::from_utf8_lossy(&out.stdout))
+        .into_iter()
+        .filter(|v| v.total_bytes > 0 && v.mount.starts_with("/Volumes/"))
+        .filter(|v| is_browsable_volume(Path::new(&v.mount)))
+        .collect()
+}
+
 /// Capacity macOS can make available for important writes, including purgeable data.
 pub fn available_capacity(path: &Path) -> Option<u64> {
     let path = NSString::from_str(path.to_str()?);
@@ -31,6 +44,24 @@ pub fn available_capacity(path: &Path) -> Option<u64> {
     let values = url.resourceValuesForKeys_error(&keys).ok()?;
     let number = values.objectForKey(&key)?;
     u64::try_from(number.downcast::<NSNumber>().ok()?.longLongValue()).ok()
+}
+
+fn is_browsable_volume(path: &Path) -> bool {
+    let Some(path_str) = path.to_str() else { return false };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path_str));
+    let browsable_key = NSString::from_str("NSURLVolumeIsBrowsableKey");
+    let root_key = NSString::from_str("NSURLVolumeIsRootFileSystemKey");
+    let keys = NSArray::from_slice(&[&*browsable_key, &*root_key]);
+    let Ok(values) = url.resourceValuesForKeys_error(&keys) else { return false };
+    let browsable = values
+        .objectForKey(&browsable_key)
+        .and_then(|v| v.downcast::<NSNumber>().ok())
+        .is_some_and(|n| n.boolValue());
+    let is_root = values
+        .objectForKey(&root_key)
+        .and_then(|v| v.downcast::<NSNumber>().ok())
+        .is_some_and(|n| n.boolValue());
+    browsable && !is_root
 }
 
 /// `df -kP` columns: filesystem, blocks, used, available, capacity%, mount.

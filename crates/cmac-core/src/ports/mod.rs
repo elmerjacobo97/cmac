@@ -2,7 +2,7 @@
 
 use crate::domain::{NodeKind, ScanIssue, Via};
 use crate::domain::{HistoryEntry, Trashed};
-use crate::domain::{Battery, Disk, Load, Memory, Process};
+use crate::domain::{Battery, Disk, Load, Memory, Process, VolumeDisk};
 use std::time::Duration;
 use std::io;
 use std::collections::HashSet;
@@ -45,6 +45,10 @@ pub trait FileSystem: Send + Sync {
 pub trait SystemInspector {
     /// The volume holding `path`.
     fn disk(&self, path: &Path) -> Option<Disk>;
+    /// Additional user-visible mounted volumes (external drives, secondary disks).
+    fn volumes(&self) -> Vec<VolumeDisk> {
+        Vec::new()
+    }
     fn memory(&self) -> Option<Memory>;
     fn load(&self) -> Option<Load>;
     /// The `limit` processes using the most CPU right now.

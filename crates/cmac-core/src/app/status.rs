@@ -45,6 +45,7 @@ pub fn status(
         .then(|| sizes.categories.iter().find(|c| c.category.id == "trash").map_or(0, |c| c.total));
     StatusReport {
         disk: system.disk(home),
+        volumes: system.volumes(),
         memory: system.memory(),
         load,
         processes,
