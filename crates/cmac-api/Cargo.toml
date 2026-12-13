@@ -10,7 +10,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-cmac-core = { version = "0.8.0", path = "../cmac-core" }
+cmac-core = { version = "0.9.0", path = "../cmac-core" }
 serde = { version = "1.0.230", features = ["derive"] }
 
 [lints]
