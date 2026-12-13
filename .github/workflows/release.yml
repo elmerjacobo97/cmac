@@ -47,7 +47,12 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          fi
 
   update-homebrew-tap:
     needs: release
@@ -65,8 +70,8 @@ jobs:
           if [ -n "$HOMEBREW_TAP_TOKEN" ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::HOMEBREW_TAP_TOKEN is missing; Homebrew formula sync was skipped."
+            echo "::error::HOMEBREW_TAP_TOKEN is missing; cannot sync Homebrew formula."
+            exit 1
           fi
 
       - name: Check out Homebrew tap
